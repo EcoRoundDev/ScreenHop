@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/platform", "."]
 
 [workspace.package]
-version = "1.1.6"
+version = "1.1.7"
 edition = "2021"
 authors = ["EcoRoundDev"]
 license = "MIT"
@@ -71,7 +71,7 @@ embed-resource = "2.4"
 name = "ScreenHop"
 identifier = "com.ecorounddev.screenhop"
 icon = ["assets/ScreenHop.icns"]
-version = "1.1.4"
+version = "1.1.7"
 copyright = "Copyright © ecorounddev"
 short_description = "A window moving tool"
 

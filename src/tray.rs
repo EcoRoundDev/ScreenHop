@@ -18,6 +18,8 @@ const MENU_ID_AUTO_CHECK_UPDATE: &str = "auto_check_update";
 const MENU_ID_QUIT: &str = "quit";
 #[cfg(target_os = "macos")]
 const MENU_ID_PERMISSIONS: &str = "permissions";
+#[cfg(target_os = "windows")]
+const MENU_ID_RUN_AS_ADMIN: &str = "run_as_admin";
 
 const REPO_URL: &str = "https://github.com/EcoRoundDev/ScreenHop";
 
@@ -66,11 +68,59 @@ fn toast(window: &crate::slint_ui::MainWindow, text: &str) {
     window.set_toast_visible(true);
 }
 
-fn current_autostart_status() -> Result<AutoStartStatus> {
+fn current_autostart_status(config: &Arc<Mutex<AppConfig>>) -> Result<AutoStartStatus> {
     if screenhop::is_dev_build() {
         Ok(AutoStartStatus::disabled("开发版不启用开机自启动"))
     } else {
-        screenhop_platform::auto_start().status()
+        let run_as_admin = config
+            .lock()
+            .map(|cfg| cfg.run_as_admin)
+            .unwrap_or(false);
+        screenhop_platform::auto_start(run_as_admin).status()
+    }
+}
+
+#[cfg(target_os = "windows")]
+static ADMIN_ELEVATE_INFLIGHT: AtomicBool = AtomicBool::new(false);
+
+#[cfg(target_os = "windows")]
+enum AdminElevateResult {
+    Cancelled,
+    Failed(String),
+}
+
+#[cfg(target_os = "windows")]
+fn pending_admin_result() -> &'static Mutex<Option<(AdminElevateResult, bool)>> {
+    static PENDING: std::sync::OnceLock<Mutex<Option<(AdminElevateResult, bool)>>> =
+        std::sync::OnceLock::new();
+    PENDING.get_or_init(|| Mutex::new(None))
+}
+
+struct CheckBusyGuard {
+    window: Option<slint::Weak<crate::slint_ui::MainWindow>>,
+    config: Arc<Mutex<AppConfig>>,
+}
+
+impl Drop for CheckBusyGuard {
+    fn drop(&mut self) {
+        let Some(weak) = self.window.take() else {
+            return;
+        };
+        let last_ts = self
+            .config
+            .lock()
+            .ok()
+            .and_then(|cfg| cfg.last_update_check_ts);
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(window) = weak.upgrade() {
+                window.set_check_busy(false);
+                if let Some(ts) = last_ts {
+                    window.set_last_check_text(
+                        format!("上次检查：{}", crate::slint_ui::format_unix_ts(ts)).into(),
+                    );
+                }
+            }
+        });
     }
 }
 
@@ -165,7 +215,16 @@ fn protocol_to_scheme(proto: &str) -> &'static str {
 }
 
 /// 在后台线程中执行更新检查和下载
-fn do_check_update(config: Arc<Mutex<AppConfig>>, manual: bool, startup: bool) {
+fn do_check_update(
+    config: Arc<Mutex<AppConfig>>,
+    manual: bool,
+    startup: bool,
+    main_window: Option<slint::Weak<crate::slint_ui::MainWindow>>,
+) {
+    let busy_guard = CheckBusyGuard {
+        window: main_window,
+        config: config.clone(),
+    };
     if screenhop::is_dev_build() {
         return;
     }
@@ -205,6 +264,7 @@ fn do_check_update(config: Arc<Mutex<AppConfig>>, manual: bool, startup: bool) {
         )
     };
     std::thread::spawn(move || {
+        let _busy_guard = busy_guard;
         if startup {
             std::thread::sleep(std::time::Duration::from_secs(3));
         }
@@ -272,6 +332,7 @@ fn do_check_update(config: Arc<Mutex<AppConfig>>, manual: bool, startup: bool) {
                                 // 在主线程创建并显示进度框
                                 if let Ok(dialog) = crate::slint_ui::UpdateProgressDialog::new() {
                                     crate::slint_ui::apply_theme_progress(&dialog, dark);
+                                    crate::slint_ui::bind_progress_dialog(&dialog);
 
                                     dialog.set_status_text("准备下载...".into());
                                     dialog.set_progress(0.0);
@@ -499,6 +560,8 @@ struct MenuItems {
     status_item: MenuItem,
     toggle_item: MenuItem,
     autostart_item: MenuItem,
+    #[cfg(target_os = "windows")]
+    admin_item: MenuItem,
     auto_check_update_item: MenuItem,
     proxy_enable_item: MenuItem,
 }
@@ -511,10 +574,138 @@ fn set_autostart_menu(items: &MenuItems, enabled: bool) {
     });
 }
 
+#[cfg(target_os = "windows")]
+fn set_admin_menu(items: &MenuItems, enabled: bool) {
+    items.admin_item.set_text(if enabled {
+        "✓ 以管理员身份启动"
+    } else {
+        "  以管理员身份启动"
+    });
+}
+
+#[cfg(target_os = "windows")]
+fn handle_windows_admin_change(
+    enabled: bool,
+    from_settings: bool,
+    config: &Arc<Mutex<AppConfig>>,
+    items: &Rc<MenuItems>,
+    settings: Option<&crate::slint_ui::MainWindow>,
+) {
+    if screenhop::is_dev_build() {
+        return;
+    }
+
+    if enabled {
+        if screenhop_platform::is_running_as_admin() {
+            let auto_start_enabled = if let Ok(mut cfg) = config.lock() {
+                cfg.run_as_admin = true;
+                if let Err(err) = cfg.save() {
+                    log::error!("保存配置失败: {}", err);
+                }
+                cfg.auto_start
+            } else {
+                false
+            };
+            set_admin_menu(items, true);
+            if auto_start_enabled {
+                if let Ok(status) = screenhop_platform::auto_start(true).reconcile(true) {
+                    set_autostart_menu(items, status.enabled);
+                    if let Some(window) = settings {
+                        window.set_autostart_enabled(status.enabled);
+                        window.set_autostart_blocked(autostart_blocked(&status));
+                        window.set_autostart_detail(autostart_detail(&status).into());
+                    }
+                }
+            }
+            if let Some(window) = settings {
+                window.set_admin_enabled(true);
+                toast(window, "已开启以管理员身份启动");
+            }
+            return;
+        }
+
+        if ADMIN_ELEVATE_INFLIGHT.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        if let Ok(mut cfg) = config.lock() {
+            cfg.run_as_admin = true;
+            if let Err(err) = cfg.save() {
+                log::error!("保存配置失败: {}", err);
+            }
+        }
+        set_admin_menu(items, true);
+        if let Some(window) = settings {
+            window.set_admin_enabled(true);
+            window.set_admin_busy(true);
+        }
+
+        std::thread::spawn(move || {
+            let mut args = vec![crate::ARG_ELEVATED_RELAUNCH];
+            if from_settings {
+                args.push(crate::ARG_OPEN_SETTINGS);
+            }
+            match screenhop_platform::relaunch_as_admin(&args) {
+                Ok(screenhop_platform::ElevateOutcome::Relaunched) => {
+                    log::info!("管理员提权进程已拉起，退出当前普通进程");
+                    let _ = slint::invoke_from_event_loop(|| {
+                        let _ = slint::quit_event_loop();
+                    });
+                }
+                Ok(screenhop_platform::ElevateOutcome::Cancelled) => {
+                    log::info!("用户取消了管理员 UAC 授权");
+                    ADMIN_ELEVATE_INFLIGHT.store(false, Ordering::SeqCst);
+                    if let Ok(mut slot) = pending_admin_result().lock() {
+                        *slot = Some((AdminElevateResult::Cancelled, from_settings));
+                    }
+                }
+                Err(err) => {
+                    log::error!("请求管理员权限重启失败: {:?}", err);
+                    ADMIN_ELEVATE_INFLIGHT.store(false, Ordering::SeqCst);
+                    if let Ok(mut slot) = pending_admin_result().lock() {
+                        *slot = Some((AdminElevateResult::Failed(format!("{err}")), from_settings));
+                    }
+                }
+            }
+        });
+    } else {
+        let auto_start_enabled = config.lock().map(|cfg| cfg.auto_start).unwrap_or(false);
+        let auto_result = screenhop_platform::auto_start(false).reconcile(auto_start_enabled);
+        if let Ok(mut cfg) = config.lock() {
+            cfg.run_as_admin = false;
+            if let Ok(status) = &auto_result {
+                cfg.auto_start = status.enabled;
+            }
+            if let Err(err) = cfg.save() {
+                log::error!("保存配置失败: {}", err);
+            }
+        }
+        set_admin_menu(items, false);
+        match auto_result {
+            Ok(status) => {
+                set_autostart_menu(items, status.enabled);
+                if let Some(window) = settings {
+                    window.set_autostart_enabled(status.enabled);
+                    window.set_autostart_blocked(autostart_blocked(&status));
+                    window.set_autostart_detail(autostart_detail(&status).into());
+                }
+            }
+            Err(err) => {
+                log::error!("关闭管理员启动时同步开机自启动失败: {:?}", err);
+                crate::slint_ui::show_error("开机自启动", &format!("恢复普通自启失败：{err}"));
+            }
+        }
+        if let Some(window) = settings {
+            window.set_admin_enabled(false);
+            toast(window, "已关闭，下次启动将恢复为标准权限");
+        }
+    }
+}
+
 #[derive(Clone, PartialEq)]
 struct SettingsSnapshot {
     dark: bool,
     disable_hook: bool,
+    run_as_admin: bool,
     title_bar_height: f64,
     auto_check_update: bool,
     proxy_enabled: bool,
@@ -529,6 +720,7 @@ impl SettingsSnapshot {
         Self {
             dark,
             disable_hook: cfg.disable_hook,
+            run_as_admin: cfg.run_as_admin,
             title_bar_height: cfg.title_bar_height,
             auto_check_update: cfg.auto_check_update,
             proxy_enabled: cfg.proxy_enabled,
@@ -596,6 +788,9 @@ fn refresh_settings_window(
     let hook_same = previous
         .as_ref()
         .map_or(false, |p| p.disable_hook == snapshot.disable_hook);
+    let admin_same = previous
+        .as_ref()
+        .map_or(false, |p| p.run_as_admin == snapshot.run_as_admin);
     let height_same = previous
         .as_ref()
         .map_or(false, |p| p.title_bar_height == snapshot.title_bar_height);
@@ -630,10 +825,15 @@ fn refresh_settings_window(
         window.set_app_name(screenhop::app_name().into());
         window.set_dev_build(screenhop::is_dev_build());
         window.set_macos_permissions(cfg!(target_os = "macos"));
+        window.set_windows_admin_supported(cfg!(target_os = "windows"));
+        window.set_is_admin(screenhop_platform::is_running_as_admin());
         window.set_log_path(std::env::temp_dir().to_string_lossy().to_string().into());
     }
     if stale(hook_same) {
         window.set_hook_enabled(!cfg.disable_hook);
+    }
+    if stale(admin_same) {
+        window.set_admin_enabled(cfg.run_as_admin);
     }
     if stale(height_same) {
         window.set_title_height(cfg.title_bar_height as f32);
@@ -687,7 +887,7 @@ fn refresh_settings_window(
     let apply_elapsed = apply_started.elapsed();
 
     let autostart_started = std::time::Instant::now();
-    match current_autostart_status() {
+    match current_autostart_status(config) {
         Ok(status) => {
             window.set_autostart_enabled(status.enabled);
             window.set_autostart_blocked(autostart_blocked(&status));
@@ -862,7 +1062,11 @@ fn create_settings_window(
         if screenhop::is_dev_build() {
             return;
         }
-        let auto = screenhop_platform::auto_start();
+        let run_as_admin = config_clone
+            .lock()
+            .map(|cfg| cfg.run_as_admin)
+            .unwrap_or(false);
+        let auto = screenhop_platform::auto_start(run_as_admin);
         match auto.set_enabled(enabled) {
             Ok(status) => {
                 set_autostart_menu(&items_clone, status.enabled);
@@ -905,7 +1109,11 @@ fn create_settings_window(
         if screenhop::is_dev_build() {
             return;
         }
-        let auto = screenhop_platform::auto_start();
+        let run_as_admin = config_clone
+            .lock()
+            .map(|cfg| cfg.run_as_admin)
+            .unwrap_or(false);
+        let auto = screenhop_platform::auto_start(run_as_admin);
         match auto.set_enabled(true) {
             Ok(status) => {
                 set_autostart_menu(&items_clone, status.enabled);
@@ -931,6 +1139,37 @@ fn create_settings_window(
             }
         }
     });
+
+    #[cfg(target_os = "windows")]
+    {
+        let weak = window.as_weak();
+        let config_clone = config.clone();
+        let items_clone = items.clone();
+        window.on_admin_toggled(move |enabled| {
+            let upgraded = weak.upgrade();
+            handle_windows_admin_change(
+                enabled,
+                true,
+                &config_clone,
+                &items_clone,
+                upgraded.as_ref(),
+            );
+        });
+
+        let weak = window.as_weak();
+        let config_clone = config.clone();
+        let items_clone = items.clone();
+        window.on_elevate_now(move || {
+            let upgraded = weak.upgrade();
+            handle_windows_admin_change(
+                true,
+                true,
+                &config_clone,
+                &items_clone,
+                upgraded.as_ref(),
+            );
+        });
+    }
 
     let config_clone = config.clone();
     let items_clone = items.clone();
@@ -1032,12 +1271,7 @@ fn create_settings_window(
             window.set_check_busy(true);
             toast(&window, "正在检查更新…");
         }
-        do_check_update(config_clone.clone(), true, false);
-        if let Some(window) = weak.upgrade() {
-            window.set_last_check_text(
-                format!("上次检查：{}", crate::slint_ui::format_unix_ts(now_unix())).into(),
-            );
-        }
+        do_check_update(config_clone.clone(), true, false, Some(weak.clone()));
     });
 
     window.on_open_repo(move || {
@@ -1054,26 +1288,23 @@ fn create_settings_window(
 }
 
 /// 运行托盘应用主循环
-pub fn run_app(config: AppConfig) -> Result<()> {
-    // 我们现在使用 slint::run_event_loop_until_quit()，不再需要隐藏窗口来维持事件循环
-
+pub fn run_app(config: AppConfig, open_settings: bool) -> Result<()> {
+    crate::slint_ui::set_configured_theme(config.theme);
     let config = Arc::new(Mutex::new(config));
 
     crate::slint_ui::refresh_system_dark(|_| {});
 
-    // 创建菜单
     let menu = Menu::new();
 
+    let status_suffix = if cfg!(target_os = "macos") {
+        "正在启动"
+    } else if screenhop_platform::is_running_as_admin() {
+        "已启动（管理员）"
+    } else {
+        "已启动"
+    };
     let status_item = MenuItem::new(
-        format!(
-            "{}：{}",
-            screenhop::app_name(),
-            if cfg!(target_os = "macos") {
-                "正在启动"
-            } else {
-                "已启动"
-            }
-        ),
+        format!("{}：{}", screenhop::app_name(), status_suffix),
         false,
         None,
     );
@@ -1090,10 +1321,12 @@ pub fn run_app(config: AppConfig) -> Result<()> {
         None,
     );
     let settings_item = MenuItem::with_id(MENU_ID_SETTINGS, "设置...", true, None);
-    let autostart_status = match current_autostart_status() {
+    let autostart_status = match current_autostart_status(&config) {
         Ok(status) => {
             if let Ok(mut cfg) = config.lock() {
-                if cfg.auto_start != status.enabled {
+                if cfg.auto_start != status.enabled
+                    && !matches!(status.blocked, Some(BlockReason::PermissionDenied))
+                {
                     cfg.auto_start = status.enabled;
                     if let Err(err) = cfg.save() {
                         log::error!("保存配置失败: {}", err);
@@ -1116,6 +1349,17 @@ pub fn run_app(config: AppConfig) -> Result<()> {
             "✓ 开机自动启动"
         } else {
             "  开机自动启动"
+        },
+        true,
+        None,
+    );
+    #[cfg(target_os = "windows")]
+    let admin_item = MenuItem::with_id(
+        MENU_ID_RUN_AS_ADMIN,
+        if config.lock().map(|cfg| cfg.run_as_admin).unwrap_or(false) {
+            "✓ 以管理员身份启动"
+        } else {
+            "  以管理员身份启动"
         },
         true,
         None,
@@ -1165,6 +1409,8 @@ pub fn run_app(config: AppConfig) -> Result<()> {
         auto_check_update_item.set_enabled(false);
     }
     menu.append(&autostart_item).ok();
+    #[cfg(target_os = "windows")]
+    menu.append(&admin_item).ok();
     menu.append(&update_item).ok();
     menu.append(&auto_check_update_item).ok();
     menu.append(&proxy_menu).ok();
@@ -1189,7 +1435,7 @@ pub fn run_app(config: AppConfig) -> Result<()> {
         };
         if should_check {
             log::info!("启动时自动检查更新...");
-            do_check_update(config.clone(), false, true);
+            do_check_update(config.clone(), false, true, None);
         } else {
             log::info!("跳过启动时更新检查（已关闭或处于冷却期）");
         }
@@ -1201,6 +1447,8 @@ pub fn run_app(config: AppConfig) -> Result<()> {
         status_item,
         toggle_item,
         autostart_item,
+        #[cfg(target_os = "windows")]
+        admin_item,
         auto_check_update_item,
         proxy_enable_item,
     });
@@ -1244,12 +1492,52 @@ pub fn run_app(config: AppConfig) -> Result<()> {
         timer
     };
 
-    // 定时检查 Menu事件
+    let mut pending_open_settings = open_settings;
     let timer = slint::Timer::default();
     timer.start(
         slint::TimerMode::Repeated,
         std::time::Duration::from_millis(50),
         move || {
+            if pending_open_settings {
+                pending_open_settings = false;
+                handle_menu_event(
+                    MENU_ID_SETTINGS,
+                    &menu_items_clone,
+                    &config_clone,
+                    &settings_window_clone,
+                );
+            }
+
+            #[cfg(target_os = "windows")]
+            if let Some((outcome, from_settings)) =
+                pending_admin_result().lock().ok().and_then(|mut slot| slot.take())
+            {
+                if let Ok(mut cfg) = config_clone.lock() {
+                    cfg.run_as_admin = false;
+                    if let Err(err) = cfg.save() {
+                        log::error!("保存配置失败: {}", err);
+                    }
+                }
+                set_admin_menu(&menu_items_clone, false);
+                if let Some(window) = settings_window_clone.borrow().as_ref() {
+                    window.set_admin_busy(false);
+                    window.set_admin_enabled(false);
+                }
+                APPLIED_SETTINGS.with(|applied| *applied.borrow_mut() = None);
+                sync_settings_window(&settings_window_clone, &config_clone);
+                match outcome {
+                    AdminElevateResult::Cancelled => {
+                        if let Some(window) = settings_window_clone.borrow().as_ref() {
+                            if from_settings {
+                                toast(window, "已取消管理员授权，继续以标准权限运行");
+                            }
+                        }
+                    }
+                    AdminElevateResult::Failed(err) => {
+                        crate::slint_ui::show_error("以管理员身份启动", &err);
+                    }
+                }
+            }
             // macOS: 在事件循环刚启动时将 NSApplication 激活策略设为 Accessory（不在 Dock 显示）
             // 以覆盖 slint/winit 默认强设为 Regular 的行为
             #[cfg(target_os = "macos")]
@@ -1384,11 +1672,11 @@ fn handle_menu_event(
             if screenhop::is_dev_build() {
                 return;
             }
-            let desired = match config.lock() {
-                Ok(cfg) => !cfg.auto_start,
-                Err(_) => false,
+            let (desired, run_as_admin) = match config.lock() {
+                Ok(cfg) => (!cfg.auto_start, cfg.run_as_admin),
+                Err(_) => (false, false),
             };
-            let auto = screenhop_platform::auto_start();
+            let auto = screenhop_platform::auto_start(run_as_admin);
             match auto.set_enabled(desired) {
                 Ok(status) => {
                     log::info!("开机自启动: {} ({})", status.enabled, status.detail);
@@ -1410,10 +1698,17 @@ fn handle_menu_event(
             }
             sync_settings_window(settings, config);
         }
+        #[cfg(target_os = "windows")]
+        MENU_ID_RUN_AS_ADMIN => {
+            let desired = config.lock().map(|cfg| !cfg.run_as_admin).unwrap_or(false);
+            let slot = settings.borrow();
+            handle_windows_admin_change(desired, false, config, items, slot.as_ref());
+        }
 
         MENU_ID_CHECK_UPDATE => {
             log::info!("手动检查更新...");
-            do_check_update(config.clone(), true, false);
+            let weak = settings.borrow().as_ref().map(|window| window.as_weak());
+            do_check_update(config.clone(), true, false, weak);
         }
         MENU_ID_AUTO_CHECK_UPDATE => {
             if screenhop::is_dev_build() {
@@ -1498,12 +1793,16 @@ fn handle_menu_event(
                 }
             }
 
-            let dialog = crate::slint_ui::ProxyAuthDialog::new().unwrap();
+            let Ok(dialog) = crate::slint_ui::ProxyAuthDialog::new() else {
+                log::error!("创建代理设置弹窗失败");
+                return;
+            };
             let dark = config
                 .lock()
                 .map(|cfg| crate::slint_ui::effective_dark(cfg.theme))
                 .unwrap_or(false);
             crate::slint_ui::apply_theme_proxy(&dialog, dark);
+            crate::slint_ui::bind_proxy_dialog(&dialog);
 
             dialog.set_address(address.into());
             dialog.set_port(port.into());

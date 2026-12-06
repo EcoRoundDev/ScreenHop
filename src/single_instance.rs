@@ -1,18 +1,33 @@
 use anyhow::{Context, Result};
+use std::time::{Duration, Instant};
 
 #[cfg(target_os = "windows")]
-pub(super) fn try_lock(app_id: &str) -> Result<Option<std::os::windows::io::OwnedHandle>> {
+pub(super) type InstanceLock = std::os::windows::io::OwnedHandle;
+
+#[cfg(not(target_os = "windows"))]
+pub(super) type InstanceLock = std::net::TcpListener;
+
+#[cfg(target_os = "windows")]
+pub(super) fn try_lock(app_id: &str) -> Result<Option<InstanceLock>> {
     use std::os::windows::io::{FromRawHandle, OwnedHandle};
     use windows::core::PCWSTR;
-    use windows::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+    use windows::Win32::Foundation::{GetLastError, ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS};
     use windows::Win32::System::Threading::CreateMutexW;
 
     let name: Vec<u16> = format!(r"Local\{app_id}")
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect();
-    let handle = unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) }
-        .context("创建 Windows 单实例互斥体失败")?;
+    let handle = match unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) } {
+        Ok(handle) => handle,
+        Err(err)
+            if err.code() == ERROR_ACCESS_DENIED.to_hresult()
+                || unsafe { GetLastError() } == ERROR_ACCESS_DENIED =>
+        {
+            return Ok(None);
+        }
+        Err(err) => return Err(err).context("创建 Windows 单实例互斥体失败"),
+    };
     let already_exists = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
     let guard = unsafe { OwnedHandle::from_raw_handle(handle.0) };
 
@@ -24,7 +39,7 @@ pub(super) fn try_lock(app_id: &str) -> Result<Option<std::os::windows::io::Owne
 }
 
 #[cfg(not(target_os = "windows"))]
-pub(super) fn try_lock(_app_id: &str) -> Result<Option<std::net::TcpListener>> {
+pub(super) fn try_lock(_app_id: &str) -> Result<Option<InstanceLock>> {
     match std::net::TcpListener::bind("127.0.0.1:57832") {
         Ok(listener) => Ok(Some(listener)),
         Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => Ok(None),
@@ -32,10 +47,27 @@ pub(super) fn try_lock(_app_id: &str) -> Result<Option<std::net::TcpListener>> {
     }
 }
 
+pub(super) fn try_lock_with_retry(
+    app_id: &str,
+    max_wait: Duration,
+) -> Result<Option<InstanceLock>> {
+    let deadline = Instant::now() + max_wait;
+    loop {
+        if let Some(guard) = try_lock(app_id)? {
+            return Ok(Some(guard));
+        }
+        if Instant::now() >= deadline {
+            return Ok(None);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
-    use super::try_lock;
+    use super::{try_lock, try_lock_with_retry};
     use std::process::Command;
+    use std::time::Duration;
 
     fn test_app_id(name: &str) -> String {
         format!(
@@ -112,5 +144,23 @@ mod tests {
             .unwrap();
 
         assert_eq!(try_lock(&app_id).unwrap().is_some(), expected);
+    }
+
+    #[test]
+    fn retry_lock_acquires_after_release_and_times_out_when_busy() {
+        let app_id = test_app_id("retry");
+        let first = try_lock(&app_id).unwrap().unwrap();
+        assert!(try_lock_with_retry(&app_id, Duration::from_millis(120))
+            .unwrap()
+            .is_none());
+
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(150));
+            drop(first);
+        });
+
+        let acquired = try_lock_with_retry(&app_id, Duration::from_secs(2)).unwrap();
+        holder.join().unwrap();
+        assert!(acquired.is_some());
     }
 }

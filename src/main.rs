@@ -12,31 +12,66 @@ mod tray;
 
 use anyhow::{Context, Result};
 use screenhop::config::AppConfig;
+use std::time::Duration;
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub(crate) const ARG_ELEVATED_RELAUNCH: &str = "--screenhop-elevated-relaunch";
+pub(crate) const ARG_OPEN_SETTINGS: &str = "--screenhop-open-settings";
 
 fn inner_main() -> Result<()> {
-    // 单实例检测
-    let Some(_instance_lock) =
+    let args: Vec<_> = std::env::args_os().collect();
+    let elevated_relaunch = args.iter().any(|arg| arg == ARG_ELEVATED_RELAUNCH);
+    let open_settings = args.iter().any(|arg| arg == ARG_OPEN_SETTINGS);
+
+    let instance_lock = if elevated_relaunch {
+        single_instance::try_lock_with_retry(screenhop::app_id(), Duration::from_secs(3))
+            .context("单实例检测失败")?
+    } else {
         single_instance::try_lock(screenhop::app_id()).context("单实例检测失败")?
-    else {
+    };
+    let Some(instance_lock) = instance_lock else {
         log::warn!("程序已在运行中，退出");
         return Ok(());
     };
 
-    // 加载配置
     let mut config = AppConfig::load().context("加载配置失败")?;
+    slint_ui::set_configured_theme(config.theme);
     log::info!("配置已加载: {:?}", config);
 
+    #[cfg(target_os = "windows")]
+    if config.run_as_admin && !screenhop_platform::is_running_as_admin() {
+        if !elevated_relaunch {
+            drop(instance_lock);
+            let mut relaunch_args = vec![ARG_ELEVATED_RELAUNCH];
+            if open_settings {
+                relaunch_args.push(ARG_OPEN_SETTINGS);
+            }
+            match screenhop_platform::relaunch_as_admin(&relaunch_args)? {
+                screenhop_platform::ElevateOutcome::Relaunched => {
+                    log::info!("已请求管理员权限重启，当前标准进程退出");
+                }
+                screenhop_platform::ElevateOutcome::Cancelled => {
+                    log::info!("用户取消了管理员 UAC 授权，退出应用");
+                }
+            }
+            return Ok(());
+        }
+        log::warn!("已通过提权重拉起但当前仍非管理员权限，继续以标准权限运行");
+    }
+
+    let _instance_lock = instance_lock;
+
     if !screenhop::is_dev_build() {
-        use screenhop_platform::AutoStart;
-        match screenhop_platform::auto_start().reconcile(config.auto_start) {
+        use screenhop_platform::{AutoStart, BlockReason};
+        match screenhop_platform::auto_start(config.run_as_admin).reconcile(config.auto_start) {
             Ok(status) => {
                 log::info!("开机自启动状态: {}", status.detail);
                 if status.requires_user_action {
                     log::warn!("开机自启动需要用户处理: {}", status.detail);
                 }
-                if config.auto_start != status.enabled {
+                if config.auto_start != status.enabled
+                    && !matches!(status.blocked, Some(BlockReason::PermissionDenied))
+                {
                     config.auto_start = status.enabled;
                     if let Err(err) = config.save() {
                         log::error!("保存配置失败: {}", err);
@@ -49,20 +84,17 @@ fn inner_main() -> Result<()> {
 
     #[cfg(target_os = "macos")]
     {
-        tray::run_app(config)?;
+        tray::run_app(config, open_settings)?;
         macos_runtime::shutdown();
     }
 
-    // Windows: 安装钩子 + 启动托盘 + 消息循环
     #[cfg(target_os = "windows")]
     {
-        // 安装鼠标中键事件钩子
         if !config.disable_hook {
             app::install_hook(&config)?;
         }
 
-        // 启动系统托盘 + Windows 消息循环（阻塞）
-        tray::run_app(config)?;
+        tray::run_app(config, open_settings)?;
     }
 
     log::info!("ScreenHop 已退出");

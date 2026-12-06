@@ -14,6 +14,9 @@ pub struct AppConfig {
     #[serde(default)]
     pub auto_start: bool,
 
+    #[serde(default)]
+    pub run_as_admin: bool,
+
     /// 是否总是最小化启动（隐藏至系统托盘）
     #[serde(default)]
     pub start_minimized: bool,
@@ -88,6 +91,7 @@ impl Default for AppConfig {
         Self {
             disable_hook: false,
             auto_start: false,
+            run_as_admin: false,
             start_minimized: false,
             auto_check_update: !crate::is_dev_build(),
             title_bar_height: default_title_bar_height(),
@@ -147,6 +151,7 @@ impl AppConfig {
 
         if crate::is_dev_build() {
             config.auto_start = false;
+            config.run_as_admin = false;
             config.auto_check_update = false;
         }
 
@@ -176,6 +181,7 @@ mod tests {
         let config = AppConfig::default();
         assert!(!config.disable_hook);
         assert!(!config.auto_start);
+        assert!(!config.run_as_admin);
         assert!(!config.start_minimized);
         assert_eq!(config.auto_check_update, !crate::is_dev_build());
         assert_eq!(config.title_bar_height, 40.0);
@@ -195,5 +201,14 @@ mod tests {
         let loaded: AppConfig = toml::from_str(&toml_str).unwrap();
         assert_eq!(config.disable_hook, loaded.disable_hook);
         assert_eq!(config.auto_start, loaded.auto_start);
+        assert_eq!(config.run_as_admin, loaded.run_as_admin);
+    }
+
+    #[test]
+    fn test_legacy_config_defaults_run_as_admin_false() {
+        let legacy = "disable_hook = false\nauto_start = true\n";
+        let loaded: AppConfig = toml::from_str(legacy).unwrap();
+        assert!(loaded.auto_start);
+        assert!(!loaded.run_as_admin);
     }
 }

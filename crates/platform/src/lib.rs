@@ -260,11 +260,25 @@ pub fn create_platform() -> windows::WinPlatform {
 }
 
 #[cfg(target_os = "macos")]
-pub fn auto_start() -> macos::autostart::MacAutoStart {
+pub fn auto_start(_run_as_admin: bool) -> macos::autostart::MacAutoStart {
     macos::autostart::MacAutoStart::new()
 }
 
 #[cfg(target_os = "windows")]
-pub fn auto_start() -> windows::autostart::WinAutoStart {
-    windows::autostart::WinAutoStart::new()
+pub fn auto_start(run_as_admin: bool) -> windows::autostart::WinAutoStart {
+    windows::autostart::WinAutoStart::new(run_as_admin)
 }
+
+pub fn is_running_as_admin() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        windows::privilege::is_running_as_admin()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub use windows::privilege::{relaunch_as_admin, ElevateOutcome};

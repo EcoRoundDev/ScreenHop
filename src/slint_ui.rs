@@ -441,13 +441,14 @@ slint::slint! {
     }
 
     export component AlertDialog inherits Window {
-        title: "ScreenHop";
+        title: root.app-name;
         width: 440px;
-        height: body-layout.preferred-height + 148px;
+        height: 42px + content.preferred-height;
         no-frame: true;
         background: Theme.bg;
         default-font-family: Theme.font-family;
 
+        in property <string> app-name: "ScreenHop";
         in property <string> heading: "提示";
         in property <string> body: "";
         in property <bool> danger: false;
@@ -455,43 +456,81 @@ slint::slint! {
         in property <string> ok-text: "知道了";
         callback ok();
         callback cancel();
+        callback drag-request();
 
-        VerticalLayout {
-            padding: 24px;
-            spacing: 16px;
+        init => { fs.focus(); }
 
-            Text {
-                text: root.heading;
-                color: root.danger ? Theme.danger : Theme.text;
-                font-size: Theme.font-lg;
-                font-weight: 600;
-                vertical-alignment: center;
-            }
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: Theme.bg;
+            border-width: 1px;
+            border-color: Theme.border;
 
-            body-layout := Text {
-                text: root.body;
-                color: Theme.text-secondary;
-                font-size: Theme.font-md;
-                wrap: word-wrap;
-                overflow: elide;
-                vertical-alignment: top;
-            }
-
-            HorizontalLayout {
-                alignment: end;
-                spacing: 8px;
-
-                AppButton {
-                    text: "取消";
-                    kind: ButtonKind.ghost;
-                    visible: root.ask;
-                    clicked => { root.cancel(); }
+            fs := FocusScope {
+                width: parent.width;
+                height: parent.height;
+                key-pressed(event) => {
+                    if (event.text == Key.Escape) {
+                        root.cancel();
+                        return accept;
+                    }
+                    if (event.text == Key.Return) {
+                        root.ok();
+                        return accept;
+                    }
+                    reject
                 }
 
-                AppButton {
-                    text: root.ok-text;
-                    kind: root.danger ? ButtonKind.danger : ButtonKind.primary;
-                    clicked => { root.ok(); }
+                VerticalLayout {
+                    padding: 1px;
+
+                    AppTitleBar {
+                        title: root.app-name;
+                        show-minimize: false;
+                        close => { root.cancel(); }
+                        minimize => {}
+                        drag-request => { root.drag-request(); }
+                    }
+
+                    content := VerticalLayout {
+                        padding: 24px;
+                        spacing: 16px;
+
+                        Text {
+                            text: root.heading;
+                            color: root.danger ? Theme.danger : Theme.text;
+                            font-size: Theme.font-lg;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+
+                        body-layout := Text {
+                            text: root.body;
+                            color: Theme.text-secondary;
+                            font-size: Theme.font-md;
+                            wrap: word-wrap;
+                            overflow: elide;
+                            vertical-alignment: top;
+                        }
+
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 8px;
+
+                            if root.ask : AppButton {
+                                text: "取消";
+                                kind: ButtonKind.ghost;
+                                clicked => { root.cancel(); }
+                            }
+
+                            AppButton {
+                                text: root.ok-text;
+                                kind: root.danger ? ButtonKind.danger : ButtonKind.primary;
+                                clicked => { root.ok(); }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -500,7 +539,7 @@ slint::slint! {
     export component UpdateProgressDialog inherits Window {
         title: "更新 ScreenHop";
         width: 460px;
-        height: 216px;
+        height: 218px;
         no-frame: true;
         background: Theme.bg;
         default-font-family: Theme.font-family;
@@ -509,38 +548,62 @@ slint::slint! {
         in-out property <float> progress: 0;
         in-out property <bool> can_cancel: true;
         callback cancel();
+        callback drag-request();
 
-        VerticalLayout {
+        init => { fs.focus(); }
 
-            AppTitleBar {
-                title: "更新 ScreenHop";
-                show-minimize: false;
-                close => { root.cancel(); }
-                minimize => {}
-                drag-request => {}
-            }
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: Theme.bg;
+            border-width: 1px;
+            border-color: Theme.border;
 
-            VerticalLayout {
-                padding: 24px;
-                spacing: 16px;
-
-                Text {
-                    text: root.status_text;
-                    color: Theme.text;
-                    font-size: Theme.font-md;
-                    wrap: word-wrap;
-                    vertical-alignment: center;
+            fs := FocusScope {
+                width: parent.width;
+                height: parent.height;
+                key-pressed(event) => {
+                    if (event.text == Key.Escape && root.can_cancel) {
+                        root.cancel();
+                        return accept;
+                    }
+                    reject
                 }
 
-                AppProgressBar { value: root.progress; }
+                VerticalLayout {
+                    padding: 1px;
 
-                HorizontalLayout {
-                    alignment: end;
-                    AppButton {
-                        text: "取消";
-                        kind: ButtonKind.secondary;
-                        enabled: root.can_cancel;
-                        clicked => { root.cancel(); }
+                    AppTitleBar {
+                        title: "更新 ScreenHop";
+                        show-minimize: false;
+                        close => { if (root.can_cancel) { root.cancel(); } }
+                        minimize => {}
+                        drag-request => { root.drag-request(); }
+                    }
+
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 16px;
+
+                        Text {
+                            text: root.status_text;
+                            color: Theme.text;
+                            font-size: Theme.font-md;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                        }
+
+                        AppProgressBar { value: root.progress; }
+
+                        HorizontalLayout {
+                            alignment: end;
+                            AppButton {
+                                text: "取消";
+                                kind: ButtonKind.secondary;
+                                enabled: root.can_cancel;
+                                clicked => { root.cancel(); }
+                            }
+                        }
                     }
                 }
             }
@@ -550,7 +613,7 @@ slint::slint! {
     export component ProxyAuthDialog inherits Window {
         title: "代理设置";
         width: 480px;
-        height: 456px;
+        height: 458px;
         no-frame: true;
         background: Theme.bg;
         default-font-family: Theme.font-family;
@@ -563,110 +626,132 @@ slint::slint! {
         in-out property <string> password: "";
         callback apply(string, string, string, bool, string, string);
         callback cancel();
+        callback drag-request();
 
-        VerticalLayout {
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: Theme.bg;
+            border-width: 1px;
+            border-color: Theme.border;
 
-            AppTitleBar {
-                title: "代理设置";
-                show-minimize: false;
-                close => { root.cancel(); }
-                minimize => {}
-                drag-request => {}
-            }
-
-            VerticalLayout {
-                padding: 24px;
-                spacing: 12px;
-
-                Text {
-                    text: "协议";
-                    color: Theme.text-secondary;
-                    font-size: Theme.font-sm;
-                    vertical-alignment: center;
-                }
-
-                AppSegmented {
-                    options: ["SOCKS5", "SOCKS4", "HTTP", "HTTPS"];
-                    current: root.protocol == "SOCKS4" ? 1 : (root.protocol == "HTTP" ? 2 : (root.protocol == "HTTPS" ? 3 : 0));
-                    changed(idx) => {
-                        root.protocol = idx == 1 ? "SOCKS4" : (idx == 2 ? "HTTP" : (idx == 3 ? "HTTPS" : "SOCKS5"));
+            FocusScope {
+                width: parent.width;
+                height: parent.height;
+                key-pressed(event) => {
+                    if (event.text == Key.Escape) {
+                        root.cancel();
+                        return accept;
                     }
-                }
-
-                HorizontalLayout {
-                    spacing: 12px;
-
-                    AppField {
-                        label: "地址";
-                        horizontal-stretch: 3;
-                        AppTextField {
-                            placeholder: "127.0.0.1";
-                            text <=> root.address;
-                        }
-                    }
-
-                    AppField {
-                        label: "端口";
-                        horizontal-stretch: 1;
-                        AppTextField {
-                            placeholder: "1080";
-                            text <=> root.port;
-                        }
-                    }
-                }
-
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text {
-                        text: "使用用户名与密码认证";
-                        color: Theme.text;
-                        font-size: Theme.font-md;
-                        vertical-alignment: center;
-                        horizontal-stretch: 1;
-                    }
-                    AppToggle {
-                        checked: root.auth_enabled;
-                        toggled(value) => { root.auth_enabled = value; }
-                    }
+                    reject
                 }
 
                 VerticalLayout {
-                    spacing: 8px;
-                    visible: root.auth_enabled;
-                    AppField {
-                        label: "用户名";
-                        AppTextField {
-                            placeholder: "用户名";
-                            text <=> root.username;
+                    padding: 1px;
+
+                    AppTitleBar {
+                        title: "代理设置";
+                        show-minimize: false;
+                        close => { root.cancel(); }
+                        minimize => {}
+                        drag-request => { root.drag-request(); }
+                    }
+
+                    VerticalLayout {
+                        padding: 24px;
+                        spacing: 12px;
+
+                        Text {
+                            text: "协议";
+                            color: Theme.text-secondary;
+                            font-size: Theme.font-sm;
+                            vertical-alignment: center;
                         }
-                    }
-                    AppField {
-                        label: "密码";
-                        AppTextField {
-                            placeholder: "密码";
-                            password: true;
-                            text <=> root.password;
+
+                        AppSegmented {
+                            options: ["SOCKS5", "SOCKS4", "HTTP", "HTTPS"];
+                            current: root.protocol == "SOCKS4" ? 1 : (root.protocol == "HTTP" ? 2 : (root.protocol == "HTTPS" ? 3 : 0));
+                            changed(idx) => {
+                                root.protocol = idx == 1 ? "SOCKS4" : (idx == 2 ? "HTTP" : (idx == 3 ? "HTTPS" : "SOCKS5"));
+                            }
                         }
-                    }
-                }
 
-                Rectangle { vertical-stretch: 1; }
+                        HorizontalLayout {
+                            spacing: 12px;
 
-                HorizontalLayout {
-                    alignment: end;
-                    spacing: 8px;
+                            AppField {
+                                label: "地址";
+                                horizontal-stretch: 3;
+                                AppTextField {
+                                    placeholder: "127.0.0.1";
+                                    text <=> root.address;
+                                }
+                            }
 
-                    AppButton {
-                        text: "取消";
-                        kind: ButtonKind.ghost;
-                        clicked => { root.cancel(); }
-                    }
+                            AppField {
+                                label: "端口";
+                                horizontal-stretch: 1;
+                                AppTextField {
+                                    placeholder: "1080";
+                                    text <=> root.port;
+                                }
+                            }
+                        }
 
-                    AppButton {
-                        text: "保存";
-                        kind: ButtonKind.primary;
-                        clicked => {
-                            root.apply(root.address, root.port, root.protocol, root.auth_enabled, root.username, root.password);
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: "使用用户名与密码认证";
+                                color: Theme.text;
+                                font-size: Theme.font-md;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            AppToggle {
+                                checked: root.auth_enabled;
+                                toggled(value) => { root.auth_enabled = value; }
+                            }
+                        }
+
+                        VerticalLayout {
+                            spacing: 8px;
+                            visible: root.auth_enabled;
+                            AppField {
+                                label: "用户名";
+                                AppTextField {
+                                    placeholder: "用户名";
+                                    text <=> root.username;
+                                }
+                            }
+                            AppField {
+                                label: "密码";
+                                AppTextField {
+                                    placeholder: "密码";
+                                    password: true;
+                                    text <=> root.password;
+                                }
+                            }
+                        }
+
+                        Rectangle { vertical-stretch: 1; }
+
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 8px;
+
+                            AppButton {
+                                text: "取消";
+                                kind: ButtonKind.ghost;
+                                clicked => { root.cancel(); }
+                            }
+
+                            AppButton {
+                                text: "保存";
+                                kind: ButtonKind.primary;
+                                clicked => {
+                                    root.apply(root.address, root.port, root.protocol, root.auth_enabled, root.username, root.password);
+                                }
+                            }
                         }
                     }
                 }
@@ -692,6 +777,10 @@ slint::slint! {
         in-out property <bool> autostart-blocked: false;
         in-out property <bool> hook-restart-hint: false;
         in property <bool> macos-permissions: false;
+        in property <bool> windows-admin-supported: false;
+        in-out property <bool> admin-enabled: false;
+        in property <bool> is-admin: false;
+        in property <bool> admin-busy: false;
         in property <bool> dev-build: false;
         in property <string> app-name: "ScreenHop";
         in property <int> permission-state: 0;
@@ -729,6 +818,8 @@ slint::slint! {
         callback title-height-changed(float);
         callback autostart-toggled(bool);
         callback fix-autostart();
+        callback admin-toggled(bool);
+        callback elevate-now();
         callback proxy-enabled-toggled(bool);
         callback save-proxy();
         callback auto-check-toggled(bool);
@@ -922,6 +1013,46 @@ slint::slint! {
                             Text {
                                 text: root.autostart-detail;
                                 color: root.autostart-blocked ? Theme.danger : Theme.text-secondary;
+                                font-size: Theme.font-sm;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        if root.windows-admin-supported : AppCard {
+                            vertical-stretch: 0;
+
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Text {
+                                    text: "以管理员身份启动";
+                                    color: Theme.text;
+                                    font-size: Theme.font-md;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+                                if root.admin-enabled && !root.is-admin : AppButton {
+                                    text: "立即提权";
+                                    width: 88px;
+                                    kind: ButtonKind.secondary;
+                                    enabled: !root.admin-busy;
+                                    busy: root.admin-busy;
+                                    clicked => { root.elevate-now(); }
+                                }
+                                AppToggle {
+                                    enabled: !root.admin-busy;
+                                    checked: root.admin-enabled;
+                                    toggled(value) => { root.admin-enabled = value; root.admin-toggled(value); }
+                                }
+                            }
+                            Text {
+                                text: root.is-admin && root.admin-enabled
+                                    ? "当前已以管理员权限运行，支持移动任务管理器、管理员终端等高权限窗口。"
+                                    : (root.is-admin && !root.admin-enabled
+                                        ? "当前仍处于管理员权限；已关闭默认提权，下次启动将恢复为标准用户权限。"
+                                        : (!root.is-admin && root.admin-enabled
+                                            ? "当前未获得管理员权限，点击「立即提权」重新请求授权。"
+                                            : "开启后将请求 UAC 授权并以管理员权限重启，可移动任务管理器等高权限窗口。"));
+                                color: (!root.is-admin && root.admin-enabled) ? Theme.danger : Theme.text-secondary;
                                 font-size: Theme.font-sm;
                                 wrap: word-wrap;
                             }
@@ -1203,8 +1334,27 @@ slint::slint! {
 static SYSTEM_DARK: AtomicU8 = AtomicU8::new(SYSTEM_DARK_UNKNOWN);
 static SYSTEM_DARK_INFLIGHT: AtomicBool = AtomicBool::new(false);
 static THEME_REFRESHED: AtomicBool = AtomicBool::new(false);
+static CONFIGURED_THEME: AtomicU8 = AtomicU8::new(0);
 
 const SYSTEM_DARK_UNKNOWN: u8 = 2;
+
+pub fn set_configured_theme(theme: screenhop::config::Theme) {
+    let encoded = match theme {
+        screenhop::config::Theme::Auto => 0,
+        screenhop::config::Theme::Light => 1,
+        screenhop::config::Theme::Dark => 2,
+    };
+    CONFIGURED_THEME.store(encoded, Ordering::Relaxed);
+}
+
+pub fn current_effective_dark() -> bool {
+    let theme = match CONFIGURED_THEME.load(Ordering::Relaxed) {
+        1 => screenhop::config::Theme::Light,
+        2 => screenhop::config::Theme::Dark,
+        _ => screenhop::config::Theme::Auto,
+    };
+    effective_dark(theme)
+}
 
 pub fn cached_system_dark() -> Option<bool> {
     match SYSTEM_DARK.load(Ordering::Relaxed) {
@@ -1345,13 +1495,42 @@ pub fn activate_window(window: &slint::Window) {
     }
 }
 
+pub fn bind_alert_dialog(dialog: &AlertDialog) {
+    let weak = dialog.as_weak();
+    dialog.on_drag_request(move || {
+        if let Some(dialog) = weak.upgrade() {
+            request_system_drag(&dialog.window());
+        }
+    });
+}
+
+pub fn bind_progress_dialog(dialog: &UpdateProgressDialog) {
+    let weak = dialog.as_weak();
+    dialog.on_drag_request(move || {
+        if let Some(dialog) = weak.upgrade() {
+            request_system_drag(&dialog.window());
+        }
+    });
+}
+
+pub fn bind_proxy_dialog(dialog: &ProxyAuthDialog) {
+    let weak = dialog.as_weak();
+    dialog.on_drag_request(move || {
+        if let Some(dialog) = weak.upgrade() {
+            request_system_drag(&dialog.window());
+        }
+    });
+}
+
 pub fn show_alert(title: &str, body: &str) {
     let (title, body) = (title.to_string(), body.to_string());
     let _ = slint::invoke_from_event_loop(move || {
         let Ok(dialog) = AlertDialog::new() else {
             return;
         };
-        apply_theme_alert(&dialog, effective_dark(screenhop::config::Theme::Auto));
+        apply_theme_alert(&dialog, current_effective_dark());
+        bind_alert_dialog(&dialog);
+        dialog.set_app_name(screenhop::app_name().into());
         dialog.set_heading(title.into());
         dialog.set_body(body.into());
         let weak = dialog.as_weak();
@@ -1377,7 +1556,9 @@ pub fn show_error(title: &str, body: &str) {
         let Ok(dialog) = AlertDialog::new() else {
             return;
         };
-        apply_theme_alert(&dialog, effective_dark(screenhop::config::Theme::Auto));
+        apply_theme_alert(&dialog, current_effective_dark());
+        bind_alert_dialog(&dialog);
+        dialog.set_app_name(screenhop::app_name().into());
         dialog.set_heading(title.into());
         dialog.set_body(body.into());
         dialog.set_danger(true);
@@ -1406,7 +1587,9 @@ pub fn confirm(title: &str, body: &str, ask: bool, ok_text: &str) -> Receiver<bo
             let _ = tx.send(false);
             return;
         };
-        apply_theme_alert(&dialog, effective_dark(screenhop::config::Theme::Auto));
+        apply_theme_alert(&dialog, current_effective_dark());
+        bind_alert_dialog(&dialog);
+        dialog.set_app_name(screenhop::app_name().into());
         dialog.set_heading(title.into());
         dialog.set_body(body.into());
         dialog.set_ask(ask);

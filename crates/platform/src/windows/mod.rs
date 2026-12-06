@@ -2,6 +2,7 @@ pub mod autostart;
 pub mod hittest;
 pub mod hook;
 pub mod monitor;
+pub mod privilege;
 pub mod window;
 
 /// Windows 平台窗口句柄（HWND 的包装）
@@ -32,7 +33,7 @@ impl WinPlatform {
             window_manager: window::WinWindowManager::new(),
             hit_tester: hittest::WinHitTester::new(),
             monitor_manager: monitor::WinMonitorManager::new(),
-            auto_start: autostart::WinAutoStart::new(),
+            auto_start: autostart::WinAutoStart::new(false),
         }
     }
 }

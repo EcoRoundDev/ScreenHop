@@ -210,11 +210,10 @@ cargo build --release --target x86_64-pc-windows-msvc
 - `semver` - 版本比较
 - `dirs` - 平台目录
 - `zip` - 压缩包解压（自动更新）
-- `tao` - 窗口事件循环
 - `muda` - 菜单栏
 - `tray-icon` - 系统托盘
 - `slint` - UI 框架
-- `image`, `imageproc` - 图像处理
+- `image` - 图像处理
 - `open` - 浏览器打开 URL
 - `cocoa`, `objc`（仅 macOS）- Cocoa 绑定
 - `windows`（仅 Windows）- Win32 API

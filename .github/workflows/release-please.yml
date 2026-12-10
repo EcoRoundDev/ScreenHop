@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -17,26 +18,57 @@ jobs:
   release-please:
     runs-on: ubuntu-latest
     outputs:
-      release_created: ${{ steps.rp.outputs.release_created }}
-      tag_name: ${{ steps.rp.outputs.tag_name }}
-      release_id: ${{ steps.rp.outputs.id }}
+      release_created: ${{ steps.rp_release.outputs.release_created }}
+      tag_name: ${{ steps.rp_release.outputs.tag_name }}
+      release_id: ${{ steps.rp_release.outputs.id }}
     steps:
-      - name: Run release-please
-        id: rp
+      - name: Create release for merged Release PR
+        id: rp_release
         uses: googleapis/release-please-action@v4
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+          skip-github-pull-request: true
+
+      - name: Check pending draft release
+        id: check_draft
+        if: steps.rp_release.outputs.release_created != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          MANIFEST_VER=$(gh api "repos/${GITHUB_REPOSITORY}/contents/.release-please-manifest.json?ref=${GITHUB_SHA}" \
+            -H "Accept: application/vnd.github.raw" | jq -r '."." // empty')
+          PENDING_DRAFT_ID=""
+          if [ -n "$MANIFEST_VER" ]; then
+            PENDING_DRAFT_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=20" \
+              | jq -r --arg tag "v${MANIFEST_VER}" 'first(.[] | select(.draft == true and .tag_name == $tag) | .id) // empty')
+          fi
+          if [ -n "$PENDING_DRAFT_ID" ]; then
+            echo "::notice::Draft release v${MANIFEST_VER} (id: ${PENDING_DRAFT_ID}) is still pending publication; skipping Release PR scan to avoid duplicate version bumps."
+            echo "has_pending_draft=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_pending_draft=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create or update Release PR
+        id: rp_pr
+        if: steps.rp_release.outputs.release_created != 'true' && steps.check_draft.outputs.has_pending_draft != 'true'
+        uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+          skip-github-release: true
 
       - name: Checkout Release PR branch
-        if: steps.rp.outputs.prs_created == 'true' && steps.rp.outputs.pr != ''
+        if: steps.rp_pr.outputs.prs_created == 'true' && steps.rp_pr.outputs.pr != ''
         uses: actions/checkout@v4
         with:
-          ref: ${{ fromJSON(steps.rp.outputs.pr).headBranchName }}
+          ref: ${{ fromJSON(steps.rp_pr.outputs.pr).headBranchName }}
           fetch-depth: 2
 
       - name: Sync workspace package versions in Cargo.lock
-        if: steps.rp.outputs.prs_created == 'true' && steps.rp.outputs.pr != ''
+        if: steps.rp_pr.outputs.prs_created == 'true' && steps.rp_pr.outputs.pr != ''
         run: |
           python3 scripts/sync_cargo_lock.py
           if ! git diff --quiet Cargo.lock; then

@@ -1,0 +1,360 @@
+import { Theme, ButtonKind, PillTone } from "tokens.slint";
+import { AppButton, AppTextField, AppField, AppToggle, AppSegmented, AppProgressBar } from "components/controls.slint";
+import { AppTitleBar, SectionDivider, KeycapBadge, StatusPill } from "components/chrome.slint";
+
+export component AlertDialog inherits Window {
+    title: root.app-name;
+    width: 440px;
+    height: 42px + content.preferred-height;
+    no-frame: true;
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    in property <string> app-name: "ScreenHop";
+    in property <string> heading: "提示";
+    in property <string> body: "";
+    in property <bool> danger: false;
+    in property <bool> ask: false;
+    in property <string> ok-text: "知道了";
+    callback ok();
+    callback cancel();
+    callback drag-request();
+
+    init => { fs.focus(); }
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.bg;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        fs := FocusScope {
+            width: parent.width;
+            height: parent.height;
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.cancel();
+                    return accept;
+                }
+                if (event.text == Key.Return) {
+                    root.ok();
+                    return accept;
+                }
+                reject
+            }
+
+            VerticalLayout {
+                padding: 1px;
+
+                AppTitleBar {
+                    title: root.app-name;
+                    show-minimize: false;
+                    close => { root.cancel(); }
+                    minimize => {}
+                    drag-request => { root.drag-request(); }
+                }
+
+                content := VerticalLayout {
+                    padding: Theme.gap-5;
+                    spacing: Theme.gap-4;
+
+                    HorizontalLayout {
+                        spacing: Theme.gap-2;
+                        alignment: start;
+
+                        Text {
+                            text: root.heading;
+                            color: root.danger ? Theme.danger : Theme.text;
+                            font-size: Theme.font-lg;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+
+                        if root.danger : StatusPill {
+                            text: "警告";
+                            tone: PillTone.danger;
+                            y: (parent.height - self.height) / 2;
+                        }
+                    }
+
+                    body-layout := Text {
+                        text: root.body;
+                        color: Theme.text-body;
+                        font-size: Theme.font-md;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        vertical-alignment: top;
+                    }
+
+                    SectionDivider {}
+
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: Theme.gap-2;
+
+                        if root.ask : AppButton {
+                            text: "取消";
+                            kind: ButtonKind.ghost;
+                            clicked => { root.cancel(); }
+                        }
+
+                        AppButton {
+                            text: root.ok-text;
+                            kind: root.danger ? ButtonKind.danger : ButtonKind.primary;
+                            clicked => { root.ok(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component UpdateProgressDialog inherits Window {
+    title: "更新 ScreenHop";
+    width: 460px;
+    height: max(218px, 42px + progress-content.preferred-height);
+    no-frame: true;
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    in-out property <string> status_text: "正在准备更新…";
+    in-out property <float> progress: 0;
+    in-out property <bool> can_cancel: true;
+    callback cancel();
+    callback drag-request();
+
+    init => { fs.focus(); }
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.bg;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        fs := FocusScope {
+            width: parent.width;
+            height: parent.height;
+            key-pressed(event) => {
+                if (event.text == Key.Escape && root.can_cancel) {
+                    root.cancel();
+                    return accept;
+                }
+                reject
+            }
+
+            VerticalLayout {
+                padding: 1px;
+
+                AppTitleBar {
+                    title: "更新 ScreenHop";
+                    show-minimize: false;
+                    close => { if (root.can_cancel) { root.cancel(); } }
+                    minimize => {}
+                    drag-request => { root.drag-request(); }
+                }
+
+                progress-content := VerticalLayout {
+                    padding: Theme.gap-5;
+                    spacing: Theme.gap-4;
+
+                    HorizontalLayout {
+                        spacing: Theme.gap-3;
+
+                        Text {
+                            text: root.status_text;
+                            color: Theme.text;
+                            font-size: Theme.font-md;
+                            wrap: word-wrap;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+
+                        KeycapBadge {
+                            y: (parent.height - self.height) / 2;
+                            mono: true;
+                            text: Math.round(max(0.0, min(1.0, root.progress)) * 100.0) + "%";
+                        }
+                    }
+
+                    AppProgressBar { value: root.progress; }
+
+                    HorizontalLayout {
+                        alignment: end;
+                        AppButton {
+                            text: "取消";
+                            kind: ButtonKind.secondary;
+                            enabled: root.can_cancel;
+                            clicked => { root.cancel(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component ProxyAuthDialog inherits Window {
+    title: "代理设置";
+    width: 480px;
+    height: 458px;
+    no-frame: true;
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    in-out property <string> address: "127.0.0.1";
+    in-out property <string> port: "2888";
+    in-out property <string> protocol: "SOCKS5";
+    in-out property <bool> auth_enabled: false;
+    in-out property <string> username: "";
+    in-out property <string> password: "";
+    callback apply(string, string, string, bool, string, string);
+    callback cancel();
+    callback drag-request();
+
+    init => { fs.focus(); }
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.bg;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        fs := FocusScope {
+            width: parent.width;
+            height: parent.height;
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    root.cancel();
+                    return accept;
+                }
+                reject
+            }
+
+            VerticalLayout {
+                padding: 1px;
+
+                AppTitleBar {
+                    title: "代理设置";
+                    show-minimize: false;
+                    close => { root.cancel(); }
+                    minimize => {}
+                    drag-request => { root.drag-request(); }
+                }
+
+                VerticalLayout {
+                    padding: Theme.gap-5;
+                    spacing: Theme.gap-3;
+
+                    AppField {
+                        label: "协议";
+                        AppSegmented {
+                            mono: true;
+                            options: ["SOCKS5", "SOCKS4", "HTTP", "HTTPS"];
+                            current: root.protocol == "SOCKS4" ? 1 : (root.protocol == "HTTP" ? 2 : (root.protocol == "HTTPS" ? 3 : 0));
+                            changed(idx) => {
+                                root.protocol = idx == 1 ? "SOCKS4" : (idx == 2 ? "HTTP" : (idx == 3 ? "HTTPS" : "SOCKS5"));
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: Theme.gap-3;
+
+                        AppField {
+                            label: "地址";
+                            horizontal-stretch: 3;
+                            AppTextField {
+                                mono: true;
+                                placeholder: "127.0.0.1";
+                                text <=> root.address;
+                            }
+                        }
+
+                        AppField {
+                            label: "端口";
+                            horizontal-stretch: 1;
+                            AppTextField {
+                                mono: true;
+                                placeholder: "1080";
+                                text <=> root.port;
+                            }
+                        }
+                    }
+
+                    SectionDivider {}
+
+                    Rectangle {
+                        height: 32px;
+                        vertical-stretch: 0;
+
+                        HorizontalLayout {
+                            spacing: Theme.gap-2;
+                            Text {
+                                text: "使用用户名与密码认证";
+                                color: Theme.text;
+                                font-size: Theme.font-md;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+                            AppToggle {
+                                y: (parent.height - self.height) / 2;
+                                checked: root.auth_enabled;
+                                toggled(value) => { root.auth_enabled = value; }
+                            }
+                        }
+                    }
+
+                    if root.auth_enabled : VerticalLayout {
+                        spacing: Theme.gap-3;
+                        vertical-stretch: 0;
+
+                        AppField {
+                            label: "用户名";
+                            AppTextField {
+                                placeholder: "用户名";
+                                text <=> root.username;
+                            }
+                        }
+
+                        AppField {
+                            label: "密码";
+                            AppTextField {
+                                placeholder: "密码";
+                                password: true;
+                                text <=> root.password;
+                            }
+                        }
+                    }
+
+                    Rectangle { vertical-stretch: 1; }
+
+                    SectionDivider {}
+
+                    HorizontalLayout {
+                        alignment: end;
+                        spacing: Theme.gap-2;
+
+                        AppButton {
+                            text: "取消";
+                            kind: ButtonKind.ghost;
+                            clicked => { root.cancel(); }
+                        }
+
+                        AppButton {
+                            text: "保存";
+                            kind: ButtonKind.primary;
+                            clicked => {
+                                root.apply(root.address, root.port, root.protocol, root.auth_enabled, root.username, root.password);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

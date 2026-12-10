@@ -1,0 +1,898 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme, ButtonKind, PillTone } from "tokens.slint";
+import { AppButton, AppTextField, AppField, AppToggle, AppSegmented, AppSlider } from "components/controls.slint";
+import { AppCard, SectionDivider, KeycapBadge, StatusPill, NavItem, AppBrandTile, HopPreviewDiagram, AppTitleBar, AppToast } from "components/chrome.slint";
+
+export { Theme, ButtonKind, PillTone } from "tokens.slint";
+export { AlertDialog, UpdateProgressDialog, ProxyAuthDialog } from "dialogs.slint";
+
+export component MainWindow inherits Window {
+    title: root.app-name + " 设置";
+    width: 880px;
+    height: 620px;
+    no-frame: true;
+    background: Theme.bg;
+    default-font-family: Theme.font-family;
+
+    in-out property <int> page: 0;
+    in-out property <int> theme-mode: 2;
+
+    in-out property <bool> hook-enabled: true;
+    in-out property <float> title-height: 40;
+    in-out property <string> title-height-text: "40 px";
+    in-out property <bool> autostart-enabled: false;
+    in-out property <string> autostart-detail: "";
+    in-out property <bool> autostart-blocked: false;
+    in-out property <bool> hook-restart-hint: false;
+    in property <bool> macos-permissions: false;
+    in property <bool> windows-admin-supported: false;
+    in-out property <bool> admin-enabled: false;
+    in property <bool> is-admin: false;
+    in property <bool> admin-busy: false;
+    in property <bool> dev-build: false;
+    in property <string> app-name: "ScreenHop";
+    in property <int> permission-state: 0;
+    in property <string> permission-status: "正在检测权限";
+    in property <string> permission-detail: "";
+    in property <string> application-path: "";
+
+    in-out property <bool> proxy-enabled: false;
+    in-out property <string> proxy-protocol: "SOCKS5";
+    in-out property <string> proxy-address: "127.0.0.1";
+    in-out property <string> proxy-port: "2888";
+    in-out property <bool> proxy-auth: false;
+    in-out property <string> proxy-username: "";
+    in-out property <string> proxy-password: "";
+
+    in-out property <bool> auto-check: true;
+    in-out property <string> version-text: "";
+    in-out property <string> last-check-text: "";
+    in-out property <bool> check-busy: false;
+
+    in-out property <string> log-path: "";
+
+    in-out property <bool> toast-visible: false;
+    in-out property <string> toast-text: "";
+
+    callback drag-request();
+    callback close-requested();
+    callback minimize-requested();
+    callback hook-toggled(bool);
+    callback authorize();
+    callback recheck-permission();
+    callback reveal-application();
+    callback restart-application();
+    callback permission-help();
+    callback title-height-changed(float);
+    callback theme-changed(int);
+    callback autostart-toggled(bool);
+    callback fix-autostart();
+    callback admin-toggled(bool);
+    callback elevate-now();
+    callback proxy-enabled-toggled(bool);
+    callback save-proxy();
+    callback auto-check-toggled(bool);
+    callback check-now();
+    callback open-repo();
+    callback open-logs();
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.bg;
+        border-width: 1px;
+        border-color: Theme.border;
+
+        VerticalLayout {
+            padding: 1px;
+
+            AppTitleBar {
+                title: root.app-name + " 设置";
+                close => { root.close-requested(); }
+                minimize => { root.minimize-requested(); }
+                drag-request => { root.drag-request(); }
+            }
+
+            HorizontalLayout {
+                vertical-stretch: 1;
+
+                Rectangle {
+                    width: 200px;
+                    background: Theme.chrome-bg;
+
+                    VerticalLayout {
+                        padding: Theme.gap-3;
+                        spacing: Theme.gap-1;
+
+                        NavItem { text: "常规"; icon-kind: 0; active: root.page == 0; clicked => { root.page = 0; } }
+                        NavItem { text: "代理"; icon-kind: 1; active: root.page == 1; clicked => { root.page = 1; } }
+                        NavItem { text: "更新"; icon-kind: 2; active: root.page == 2; clicked => { root.page = 2; } }
+                        NavItem { text: "关于"; icon-kind: 3; active: root.page == 3; clicked => { root.page = 3; } }
+
+                        Rectangle { vertical-stretch: 1; }
+
+                        SectionDivider {}
+
+                        HorizontalLayout {
+                            padding-top: Theme.gap-1;
+                            spacing: Theme.gap-2;
+
+                            Text {
+                                text: root.app-name;
+                                color: Theme.text-muted;
+                                font-size: Theme.font-xs;
+                                font-weight: 500;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+
+                            if root.dev-build : StatusPill {
+                                text: "DEV";
+                                tone: PillTone.warning;
+                                show-dot: false;
+                                mono: true;
+                            }
+
+                            if root.version-text != "" : KeycapBadge {
+                                text: "v" + root.version-text;
+                                mono: true;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        x: parent.width - 1px;
+                        width: 1px;
+                        height: parent.height;
+                        background: Theme.border-subtle;
+                    }
+                }
+
+                Rectangle {
+                    background: Theme.bg;
+                    horizontal-stretch: 1;
+
+                    if root.page == 0 : ScrollView {
+                        VerticalLayout {
+                            alignment: start;
+                            padding: Theme.gap-5;
+                            spacing: Theme.gap-4;
+
+                            HorizontalLayout {
+                                spacing: Theme.gap-3;
+
+                                Text {
+                                    text: "常规";
+                                    color: Theme.text;
+                                    font-size: Theme.font-xl;
+                                    font-weight: 600;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+
+                                KeycapBadge {
+                                    y: (parent.height - self.height) / 2;
+                                    text: "鼠标中键触发";
+                                }
+                            }
+
+                            AppCard {
+                                Rectangle {
+                                    height: 32px;
+                                    vertical-stretch: 0;
+
+                                    HorizontalLayout {
+                                        spacing: Theme.gap-3;
+
+                                        Text {
+                                            text: "鼠标中键点击移动窗口";
+                                            color: Theme.text;
+                                            font-size: Theme.font-md;
+                                            font-weight: 500;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                        }
+
+                                        StatusPill {
+                                            y: (parent.height - self.height) / 2;
+                                            text: root.hook-enabled ? "已启用" : "已停用";
+                                            tone: root.hook-enabled ? PillTone.success : PillTone.neutral;
+                                        }
+
+                                        AppToggle {
+                                            y: (parent.height - self.height) / 2;
+                                            checked: root.hook-enabled;
+                                            toggled(value) => { root.hook-enabled = value; root.hook-toggled(value); }
+                                        }
+                                    }
+                                }
+
+                                if root.macos-permissions : VerticalLayout {
+                                    spacing: Theme.gap-2;
+
+                                    SectionDivider {}
+
+                                    HorizontalLayout {
+                                        spacing: Theme.gap-2;
+                                        alignment: start;
+
+                                        StatusPill {
+                                            text: root.permission-status;
+                                            tone: (root.permission-state == 0 || root.permission-state == 4) ? PillTone.danger
+                                                : root.permission-state == 2 ? PillTone.warning
+                                                : root.permission-state == 3 ? PillTone.success
+                                                : PillTone.neutral;
+                                        }
+                                    }
+
+                                    Text {
+                                        text: root.permission-detail;
+                                        color: Theme.text-secondary;
+                                        font-size: Theme.font-sm;
+                                        wrap: word-wrap;
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: Theme.gap-2;
+                                        alignment: start;
+
+                                        if root.permission-state == 0 : AppButton {
+                                            text: "前往授权";
+                                            kind: ButtonKind.primary;
+                                            clicked => { root.authorize(); }
+                                        }
+
+                                        AppButton {
+                                            text: root.permission-state == 4 ? "重试" : "重新检测";
+                                            clicked => { root.recheck-permission(); }
+                                        }
+
+                                        AppButton {
+                                            text: "权限帮助";
+                                            kind: ButtonKind.ghost;
+                                            clicked => { root.permission-help(); }
+                                        }
+
+                                        if root.permission-state == 0 || root.permission-state == 4 : AppButton {
+                                            text: "重新启动";
+                                            clicked => { root.restart-application(); }
+                                        }
+                                    }
+
+                                    HorizontalLayout {
+                                        spacing: Theme.gap-2;
+
+                                        Rectangle {
+                                            height: 32px;
+                                            horizontal-stretch: 1;
+                                            border-radius: Theme.radius-sm;
+                                            background: Theme.chrome-bg;
+                                            border-width: 1px;
+                                            border-color: Theme.border-subtle;
+
+                                            Text {
+                                                x: 10px;
+                                                width: parent.width - 20px;
+                                                height: parent.height;
+                                                text: root.application-path;
+                                                color: Theme.text-muted;
+                                                font-family: Theme.mono-font-family;
+                                                font-size: Theme.font-xs;
+                                                overflow: elide;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+
+                                        AppButton {
+                                            text: "在 Finder 中显示";
+                                            kind: ButtonKind.secondary;
+                                            clicked => { root.reveal-application(); }
+                                        }
+                                    }
+                                }
+
+                                if root.hook-restart-hint : HorizontalLayout {
+                                    spacing: Theme.gap-2;
+                                    alignment: start;
+
+                                    StatusPill {
+                                        text: "需重启";
+                                        tone: PillTone.warning;
+                                    }
+
+                                    Text {
+                                        text: "关闭后鼠标钩子不再安装，重启应用生效。";
+                                        color: Theme.text-secondary;
+                                        font-size: Theme.font-sm;
+                                        vertical-alignment: center;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                    }
+                                }
+                            }
+
+                            AppCard {
+                                HorizontalLayout {
+                                    spacing: Theme.gap-3;
+
+                                    Text {
+                                        text: "标题栏高度";
+                                        color: Theme.text;
+                                        font-size: Theme.font-md;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                    }
+
+                                    AppSlider {
+                                        minimum: 20;
+                                        maximum: 80;
+                                        value: root.title-height;
+                                        changed(value) => { root.title-height = value; root.title-height-changed(value); }
+                                    }
+
+                                    KeycapBadge {
+                                        y: (parent.height - self.height) / 2;
+                                        text: root.title-height-text;
+                                        mono: true;
+                                    }
+                                }
+
+                                HopPreviewDiagram {
+                                    active: root.hook-enabled;
+                                    title-height: root.title-height;
+                                    title-height-text: root.title-height-text;
+                                }
+
+                                Text {
+                                    text: "用于判断窗口标题栏区域，影响中键点击时是否触发移动。";
+                                    color: Theme.text-secondary;
+                                    font-size: Theme.font-sm;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            AppCard {
+                                Rectangle {
+                                    height: 32px;
+                                    vertical-stretch: 0;
+
+                                    HorizontalLayout {
+                                        spacing: Theme.gap-3;
+
+                                        Text {
+                                            text: "界面主题";
+                                            color: Theme.text;
+                                            font-size: Theme.font-md;
+                                            font-weight: 500;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                        }
+
+                                        AppSegmented {
+                                            width: 228px;
+                                            horizontal-stretch: 0;
+                                            options: ["亮色", "暗色", "跟随系统"];
+                                            current: root.theme-mode;
+                                            changed(idx) => {
+                                                root.theme-mode = idx;
+                                                root.theme-changed(idx);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            AppCard {
+                                Rectangle {
+                                    height: 32px;
+                                    vertical-stretch: 0;
+
+                                    HorizontalLayout {
+                                        spacing: Theme.gap-3;
+
+                                        Text {
+                                            text: "开机自动启动";
+                                            color: Theme.text;
+                                            font-size: Theme.font-md;
+                                            font-weight: 500;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                        }
+
+                                        StatusPill {
+                                            y: (parent.height - self.height) / 2;
+                                            text: root.dev-build ? "开发版禁用"
+                                                : root.autostart-blocked ? "受阻"
+                                                : root.autostart-enabled ? "已开启"
+                                                : "未开启";
+                                            tone: root.dev-build ? PillTone.warning
+                                                : root.autostart-blocked ? PillTone.danger
+                                                : root.autostart-enabled ? PillTone.success
+                                                : PillTone.neutral;
+                                        }
+
+                                        if root.autostart-blocked : AppButton {
+                                            text: "修复";
+                                            kind: ButtonKind.secondary;
+                                            clicked => { root.fix-autostart(); }
+                                        }
+
+                                        AppToggle {
+                                            y: (parent.height - self.height) / 2;
+                                            enabled: !root.dev-build;
+                                            checked: root.autostart-enabled;
+                                            toggled(value) => { root.autostart-enabled = value; root.autostart-toggled(value); }
+                                        }
+                                    }
+                                }
+
+                                if root.autostart-detail != "" : Text {
+                                    text: root.autostart-detail;
+                                    color: root.autostart-blocked ? Theme.danger : Theme.text-secondary;
+                                    font-size: Theme.font-sm;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            if root.windows-admin-supported : AppCard {
+                                Rectangle {
+                                    height: 32px;
+                                    vertical-stretch: 0;
+
+                                    HorizontalLayout {
+                                        spacing: Theme.gap-3;
+
+                                        Text {
+                                            text: "以管理员身份启动";
+                                            color: Theme.text;
+                                            font-size: Theme.font-md;
+                                            font-weight: 500;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                        }
+
+                                        StatusPill {
+                                            y: (parent.height - self.height) / 2;
+                                            text: root.is-admin ? "管理员运行中"
+                                                : root.admin-enabled ? "待提权"
+                                                : "标准权限";
+                                            tone: root.is-admin ? PillTone.success
+                                                : root.admin-enabled ? PillTone.danger
+                                                : PillTone.neutral;
+                                        }
+
+                                        if root.admin-enabled && !root.is-admin : AppButton {
+                                            text: "立即提权";
+                                            kind: ButtonKind.secondary;
+                                            enabled: !root.admin-busy;
+                                            busy: root.admin-busy;
+                                            clicked => { root.elevate-now(); }
+                                        }
+
+                                        AppToggle {
+                                            y: (parent.height - self.height) / 2;
+                                            enabled: !root.admin-busy;
+                                            checked: root.admin-enabled;
+                                            toggled(value) => { root.admin-enabled = value; root.admin-toggled(value); }
+                                        }
+                                    }
+                                }
+
+                                Text {
+                                    text: root.is-admin && root.admin-enabled
+                                        ? "当前已以管理员权限运行，支持移动任务管理器、管理员终端等高权限窗口。"
+                                        : (root.is-admin && !root.admin-enabled
+                                            ? "当前仍处于管理员权限；已关闭默认提权，下次启动将恢复为标准用户权限。"
+                                            : (!root.is-admin && root.admin-enabled
+                                                ? "当前未获得管理员权限，点击「立即提权」重新请求授权。"
+                                                : "开启后将请求 UAC 授权并以管理员权限重启，可移动任务管理器等高权限窗口。"));
+                                    color: (!root.is-admin && root.admin-enabled) ? Theme.danger : Theme.text-secondary;
+                                    font-size: Theme.font-sm;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            Rectangle { vertical-stretch: 1; }
+                        }
+                    }
+
+                    if root.page == 1 : VerticalLayout {
+                        padding: Theme.gap-5;
+                        spacing: Theme.gap-4;
+
+                        HorizontalLayout {
+                            spacing: Theme.gap-3;
+
+                            Text {
+                                text: "代理";
+                                color: Theme.text;
+                                font-size: Theme.font-xl;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                            }
+
+                            StatusPill {
+                                y: (parent.height - self.height) / 2;
+                                mono: root.proxy-enabled;
+                                text: root.proxy-enabled
+                                    ? (root.proxy-protocol + " · " + root.proxy-address + ":" + root.proxy-port)
+                                    : "直连模式";
+                                tone: root.proxy-enabled ? PillTone.info : PillTone.neutral;
+                            }
+                        }
+
+                        AppCard {
+                            Rectangle {
+                                height: 32px;
+                                vertical-stretch: 0;
+
+                                HorizontalLayout {
+                                    spacing: Theme.gap-3;
+
+                                    Text {
+                                        text: "通过代理检查更新";
+                                        color: Theme.text;
+                                        font-size: Theme.font-md;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+
+                                    AppToggle {
+                                        y: (parent.height - self.height) / 2;
+                                        checked: root.proxy-enabled;
+                                        toggled(value) => { root.proxy-enabled = value; root.proxy-enabled-toggled(value); }
+                                    }
+                                }
+                            }
+
+                            SectionDivider {}
+
+                            AppField {
+                                label: "协议";
+                                height: 54px;
+
+                                AppSegmented {
+                                    mono: true;
+                                    options: ["SOCKS5", "SOCKS4", "HTTP", "HTTPS"];
+                                    current: root.proxy-protocol == "SOCKS4" ? 1 : (root.proxy-protocol == "HTTP" ? 2 : (root.proxy-protocol == "HTTPS" ? 3 : 0));
+                                    changed(idx) => {
+                                        root.proxy-protocol = idx == 1 ? "SOCKS4" : (idx == 2 ? "HTTP" : (idx == 3 ? "HTTPS" : "SOCKS5"));
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                height: 54px;
+                                spacing: Theme.gap-3;
+
+                                AppField {
+                                    label: "地址";
+                                    horizontal-stretch: 3;
+                                    AppTextField {
+                                        mono: true;
+                                        placeholder: "127.0.0.1";
+                                        text <=> root.proxy-address;
+                                    }
+                                }
+
+                                AppField {
+                                    label: "端口";
+                                    horizontal-stretch: 1;
+                                    AppTextField {
+                                        mono: true;
+                                        placeholder: "1080";
+                                        text <=> root.proxy-port;
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                height: 32px;
+                                vertical-stretch: 0;
+
+                                HorizontalLayout {
+                                    spacing: Theme.gap-2;
+
+                                    Text {
+                                        text: "使用用户名与密码认证";
+                                        color: Theme.text;
+                                        font-size: Theme.font-md;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+
+                                    AppToggle {
+                                        y: (parent.height - self.height) / 2;
+                                        checked: root.proxy-auth;
+                                        toggled(value) => { root.proxy-auth = value; }
+                                    }
+                                }
+                            }
+
+                            if root.proxy-auth : HorizontalLayout {
+                                height: 54px;
+                                spacing: Theme.gap-3;
+
+                                AppField {
+                                    label: "用户名";
+                                    horizontal-stretch: 1;
+                                    AppTextField { placeholder: "用户名"; text <=> root.proxy-username; }
+                                }
+
+                                AppField {
+                                    label: "密码";
+                                    horizontal-stretch: 1;
+                                    AppTextField { placeholder: "密码"; password: true; text <=> root.proxy-password; }
+                                }
+                            }
+
+                            SectionDivider {}
+
+                            Rectangle {
+                                height: 32px;
+                                vertical-stretch: 0;
+
+                                HorizontalLayout {
+                                    alignment: end;
+                                    spacing: Theme.gap-2;
+
+                                    AppButton {
+                                        text: "保存";
+                                        kind: ButtonKind.primary;
+                                        clicked => { root.save-proxy(); }
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle { vertical-stretch: 1; }
+                    }
+
+                    if root.page == 2 : VerticalLayout {
+                        padding: Theme.gap-5;
+                        spacing: Theme.gap-4;
+
+                        Text {
+                            text: "更新";
+                            color: Theme.text;
+                            font-size: Theme.font-xl;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+
+                        AppCard {
+                            Rectangle {
+                                height: 32px;
+                                vertical-stretch: 0;
+
+                                HorizontalLayout {
+                                    spacing: Theme.gap-3;
+
+                                    Text {
+                                        text: "当前版本";
+                                        color: Theme.text;
+                                        font-size: Theme.font-md;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+
+                                    if root.dev-build : StatusPill {
+                                        y: (parent.height - self.height) / 2;
+                                        text: "开发构建";
+                                        tone: PillTone.warning;
+                                    }
+
+                                    KeycapBadge {
+                                        y: (parent.height - self.height) / 2;
+                                        text: "v" + root.version-text;
+                                        mono: true;
+                                    }
+                                }
+                            }
+
+                            SectionDivider {}
+
+                            Rectangle {
+                                height: 32px;
+                                vertical-stretch: 0;
+
+                                HorizontalLayout {
+                                    spacing: Theme.gap-3;
+
+                                    Text {
+                                        text: "启动时自动检查更新";
+                                        color: Theme.text;
+                                        font-size: Theme.font-md;
+                                        font-weight: 500;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 1;
+                                    }
+
+                                    AppToggle {
+                                        y: (parent.height - self.height) / 2;
+                                        enabled: !root.dev-build;
+                                        checked: root.auto-check;
+                                        toggled(value) => { root.auto-check = value; root.auto-check-toggled(value); }
+                                    }
+                                }
+                            }
+
+                            SectionDivider {}
+
+                            HorizontalLayout {
+                                spacing: Theme.gap-3;
+
+                                Text {
+                                    text: root.last-check-text;
+                                    color: Theme.text-secondary;
+                                    font-size: Theme.font-sm;
+                                    vertical-alignment: center;
+                                    wrap: word-wrap;
+                                    horizontal-stretch: 1;
+                                }
+
+                                AppButton {
+                                    text: root.dev-build ? "开发版不检查更新" : "立即检查";
+                                    enabled: !root.dev-build;
+                                    kind: ButtonKind.primary;
+                                    busy: root.check-busy;
+                                    clicked => { root.check-now(); }
+                                }
+                            }
+                        }
+
+                        Rectangle { vertical-stretch: 1; }
+                    }
+
+                    if root.page == 3 : VerticalLayout {
+                        padding: Theme.gap-5;
+                        spacing: Theme.gap-4;
+
+                        Text {
+                            text: "关于";
+                            color: Theme.text;
+                            font-size: Theme.font-xl;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                        }
+
+                        AppCard {
+                            HorizontalLayout {
+                                spacing: Theme.gap-3;
+
+                                AppBrandTile {
+                                    y: (parent.height - self.height) / 2;
+                                }
+
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+
+                                    Text {
+                                        text: root.app-name;
+                                        color: Theme.text;
+                                        font-size: Theme.font-lg;
+                                        font-weight: 600;
+                                    }
+
+                                    Text {
+                                        text: "用鼠标中键把窗口在多个显示器之间快速移动。";
+                                        color: Theme.text-secondary;
+                                        font-size: Theme.font-sm;
+                                        wrap: word-wrap;
+                                    }
+                                }
+
+                                KeycapBadge {
+                                    y: (parent.height - self.height) / 2;
+                                    text: "v" + root.version-text;
+                                    mono: true;
+                                }
+
+                                KeycapBadge {
+                                    y: (parent.height - self.height) / 2;
+                                    text: "MIT";
+                                    mono: true;
+                                }
+                            }
+
+                            SectionDivider {}
+
+                            HorizontalLayout {
+                                spacing: Theme.gap-3;
+
+                                Text {
+                                    text: "跨平台多显示器窗口跳转工具（macOS & Windows）";
+                                    color: Theme.text-muted;
+                                    font-size: Theme.font-xs;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+
+                                AppButton {
+                                    text: "打开仓库";
+                                    kind: ButtonKind.secondary;
+                                    clicked => { root.open-repo(); }
+                                }
+                            }
+                        }
+
+                        AppCard {
+                            HorizontalLayout {
+                                spacing: Theme.gap-2;
+
+                                Text {
+                                    text: "日志文件";
+                                    color: Theme.text;
+                                    font-size: Theme.font-md;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+
+                                KeycapBadge {
+                                    y: (parent.height - self.height) / 2;
+                                    text: "TEMP";
+                                    mono: true;
+                                }
+                            }
+
+                            Rectangle {
+                                border-radius: Theme.radius-sm;
+                                background: Theme.chrome-bg;
+                                border-width: 1px;
+                                border-color: Theme.border-subtle;
+
+                                VerticalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    padding-top: 8px;
+                                    padding-bottom: 8px;
+
+                                    Text {
+                                        text: root.log-path;
+                                        color: Theme.text-secondary;
+                                        font-family: Theme.mono-font-family;
+                                        font-size: Theme.font-xs;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                alignment: end;
+
+                                AppButton {
+                                    text: "打开日志目录";
+                                    kind: ButtonKind.secondary;
+                                    clicked => { root.open-logs(); }
+                                }
+                            }
+                        }
+
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+            }
+        }
+    }
+
+    AppToast {
+        x: (parent.width - 320px) / 2;
+        y: parent.height - 56px;
+        width: 320px;
+        text: root.toast-text;
+        visible: root.toast-visible;
+    }
+
+    Timer {
+        interval: 2600ms;
+        running: root.toast-visible;
+        triggered => { root.toast-visible = false; }
+    }
+}

@@ -1,0 +1,634 @@
+import { Theme, PillTone } from "../tokens.slint";
+
+export component AppCard inherits Rectangle {
+    vertical-stretch: 0;
+    border-radius: Theme.radius-card;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+
+    VerticalLayout {
+        padding: Theme.gap-4;
+        spacing: Theme.gap-3;
+        @children
+    }
+}
+
+export component SectionDivider inherits Rectangle {
+    height: 1px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    background: Theme.border-subtle;
+}
+
+export component KeycapBadge inherits Rectangle {
+    in property <string> text;
+    in property <bool> mono: false;
+
+    height: 22px;
+    width: cap-label.preferred-width + 14px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: Theme.radius-xs;
+    background: Theme.surface-elevated;
+    border-width: 1px;
+    border-color: Theme.border;
+    clip: true;
+
+    cap-label := Text {
+        x: 7px;
+        y: 0px;
+        width: parent.width - 14px;
+        height: parent.height + (root.mono ? Theme.mono-y-offset * 2 : 0px);
+        text: root.text;
+        color: Theme.text-body;
+        font-family: root.mono ? Theme.mono-font-family : Theme.font-family;
+        font-size: Theme.font-xs;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component StatusPill inherits Rectangle {
+    in property <string> text;
+    in property <PillTone> tone: PillTone.neutral;
+    in property <bool> show-dot: true;
+    in property <bool> mono: false;
+
+    property <color> fg: tone == PillTone.success ? Theme.success
+        : tone == PillTone.warning ? Theme.warning
+        : tone == PillTone.danger ? Theme.danger
+        : tone == PillTone.info ? Theme.info
+        : Theme.text-secondary;
+
+    height: 22px;
+    width: pill-label.preferred-width + (root.show-dot ? 26px : 16px);
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: tone == PillTone.success ? Theme.success-border
+        : tone == PillTone.warning ? Theme.warning-border
+        : tone == PillTone.danger ? Theme.danger-border
+        : tone == PillTone.info ? Theme.info-border
+        : Theme.border;
+    background: tone == PillTone.success ? Theme.success-soft
+        : tone == PillTone.warning ? Theme.warning-soft
+        : tone == PillTone.danger ? Theme.danger-soft
+        : tone == PillTone.info ? Theme.info-soft
+        : Theme.surface-elevated;
+    animate background, border-color { duration: Theme.motion; easing: ease-out; }
+
+    if root.show-dot : Rectangle {
+        x: 8px;
+        y: (parent.height - 6px) / 2;
+        width: 6px;
+        height: 6px;
+        border-radius: self.height / 2;
+        background: root.tone == PillTone.neutral ? Theme.text-muted : root.fg;
+        animate background { duration: Theme.motion; easing: ease-out; }
+    }
+
+    pill-label := Text {
+        x: root.show-dot ? 18px : 8px;
+        y: root.mono ? Theme.mono-y-offset : 0px;
+        width: parent.width - (root.show-dot ? 26px : 16px);
+        height: parent.height;
+        text: root.text;
+        color: root.fg;
+        font-family: root.mono ? Theme.mono-font-family : Theme.font-family;
+        font-size: Theme.font-xs;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        animate color { duration: Theme.motion; easing: ease-out; }
+    }
+}
+
+component NavIcon inherits Rectangle {
+    in property <int> kind: 0;
+    in property <color> icon-color: Theme.text-secondary;
+
+    width: 14px;
+    height: 14px;
+
+    if root.kind == 0 : Rectangle {
+        x: 1px;
+        y: 2px;
+        width: 12px;
+        height: 10px;
+        border-radius: 2px;
+        border-width: 1.2px;
+        border-color: root.icon-color;
+
+        Rectangle {
+            x: 0px;
+            y: 3px;
+            width: parent.width;
+            height: 1.2px;
+            background: root.icon-color;
+        }
+    }
+
+    if root.kind == 1 : Rectangle {
+        width: 14px;
+        height: 14px;
+
+        Rectangle {
+            x: 1px;
+            y: 1px;
+            width: 12px;
+            height: 12px;
+            border-radius: self.height / 2;
+            border-width: 1.2px;
+            border-color: root.icon-color;
+        }
+
+        Path {
+            width: 14px;
+            height: 14px;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: 14;
+            viewbox-height: 14;
+            stroke: root.icon-color;
+            stroke-width: 1.1px;
+            commands: "M 1.4 7 L 12.6 7 M 7 1.2 C 4.5 3.6 4.5 10.4 7 12.8 M 7 1.2 C 9.5 3.6 9.5 10.4 7 12.8";
+        }
+    }
+
+    if root.kind == 2 : Rectangle {
+        width: 14px;
+        height: 14px;
+
+        Path {
+            width: 14px;
+            height: 14px;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: 14;
+            viewbox-height: 14;
+            stroke: root.icon-color;
+            stroke-width: 1.3px;
+            commands: "M 7 10.5 L 7 2.5 M 3.8 5.7 L 7 2.5 L 10.2 5.7 M 2.5 12 L 11.5 12";
+        }
+    }
+
+    if root.kind == 3 : Rectangle {
+        x: 1px;
+        y: 1px;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        border-width: 1.2px;
+        border-color: root.icon-color;
+
+        Rectangle {
+            x: (parent.width - 1.6px) / 2;
+            y: 3px;
+            width: 1.6px;
+            height: 1.6px;
+            border-radius: 0.8px;
+            background: root.icon-color;
+        }
+
+        Rectangle {
+            x: (parent.width - 1.4px) / 2;
+            y: 5.6px;
+            width: 1.4px;
+            height: 3.8px;
+            border-radius: 0.7px;
+            background: root.icon-color;
+        }
+    }
+}
+
+export component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <int> icon-kind: 0;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 36px;
+    border-radius: Theme.radius-sm;
+    background: active ? Theme.surface-hover : (ta.pressed ? Theme.surface-active : (ta.has-hover ? Theme.surface-elevated : transparent));
+    animate background { duration: Theme.motion; easing: ease-out; }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Rectangle {
+        x: 4px;
+        y: (parent.height - 14px) / 2;
+        width: 2px;
+        height: 14px;
+        border-radius: 1px;
+        background: root.active ? Theme.primary : transparent;
+        animate background { duration: Theme.motion; easing: ease-out; }
+    }
+
+    NavIcon {
+        x: 12px;
+        y: (parent.height - self.height) / 2;
+        kind: root.icon-kind;
+        icon-color: root.active ? Theme.text : (ta.has-hover ? Theme.text-body : Theme.text-secondary);
+    }
+
+    Text {
+        x: 34px;
+        width: parent.width - 44px;
+        height: parent.height;
+        text: root.text;
+        color: root.active ? Theme.text : (ta.has-hover ? Theme.text-body : Theme.text-secondary);
+        font-size: Theme.font-md;
+        font-weight: root.active ? 600 : 400;
+        vertical-alignment: center;
+        animate color { duration: Theme.motion; easing: ease-out; }
+    }
+}
+
+export component AppBrandTile inherits Rectangle {
+    width: 40px;
+    height: 40px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: 9px;
+    background: Theme.brand-tile-bg;
+    border-width: 1px;
+    border-color: Theme.brand-tile-rim;
+
+    Rectangle {
+        x: 6px;
+        y: 8px;
+        width: 16px;
+        height: 12px;
+        border-radius: 3px;
+        border-width: 1px;
+        border-color: Theme.brand-tile-ghost-border;
+        background: Theme.brand-tile-ghost;
+    }
+
+    Path {
+        width: 40px;
+        height: 40px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 40;
+        viewbox-height: 40;
+        stroke: Theme.brand-tile-accent;
+        stroke-width: 1.4px;
+        commands: "M 15 8 C 21 4 27 8 28 16 M 25.8 14.2 L 28 16.5 L 29.8 13.8";
+    }
+
+    Rectangle {
+        x: 16px;
+        y: 18px;
+        width: 18px;
+        height: 14px;
+        border-radius: 3px;
+        background: Theme.brand-tile-window;
+        clip: true;
+
+        Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 4px;
+            background: Theme.brand-tile-titlebar;
+        }
+    }
+}
+
+export component HopPreviewDiagram inherits Rectangle {
+    in property <bool> active: true;
+    in property <float> title-height: 40;
+    in property <string> title-height-text: "40 px";
+
+    property <float> zone-ratio: max(0.0, min(1.0, (root.title-height - 20.0) / 60.0));
+    property <length> zone-px: 8px + 13px * root.zone-ratio;
+
+    height: 74px;
+    horizontal-stretch: 1;
+    vertical-stretch: 0;
+    border-radius: Theme.radius-control;
+    background: Theme.chrome-bg;
+    border-width: 1px;
+    border-color: Theme.border-subtle;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: 12px;
+
+        Rectangle {
+            horizontal-stretch: 1;
+            border-radius: Theme.radius-sm;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: root.active ? Theme.border-strong : Theme.border;
+            animate border-color { duration: Theme.motion; easing: ease-out; }
+
+            Text {
+                x: 8px;
+                y: 5px;
+                text: "显示器 1";
+                color: Theme.text-muted;
+                font-size: Theme.font-xs;
+            }
+
+            Rectangle {
+                x: (parent.width - self.width) / 2 + 14px;
+                y: (parent.height - self.height) / 2 + 2px;
+                width: 108px;
+                height: 38px;
+                border-radius: Theme.radius-xs;
+                background: Theme.surface-elevated;
+                border-width: 1px;
+                border-color: Theme.border-strong;
+                clip: true;
+
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: root.zone-px;
+                    background: root.active ? Theme.info-soft : Theme.surface-hover;
+                    animate height, background { duration: Theme.motion-fast; easing: ease-out; }
+
+                    Rectangle {
+                        x: 0px;
+                        y: parent.height - 1px;
+                        width: parent.width;
+                        height: 1px;
+                        background: root.active ? Theme.info : Theme.border-strong;
+                        animate background { duration: Theme.motion; easing: ease-out; }
+                    }
+                }
+
+                Rectangle {
+                    x: 6px;
+                    y: 4px;
+                    width: 3px;
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: Theme.text-muted;
+                }
+
+                Rectangle {
+                    x: 11px;
+                    y: 4px;
+                    width: 3px;
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: Theme.text-muted;
+                }
+
+                Rectangle {
+                    x: parent.width - 20px;
+                    y: max(2px, (root.zone-px - self.height) / 2);
+                    width: 10px;
+                    height: 14px;
+                    border-radius: 5px;
+                    background: Theme.surface;
+                    border-width: 1px;
+                    border-color: root.active ? Theme.info : Theme.text-muted;
+                    animate y, border-color { duration: Theme.motion-fast; easing: ease-out; }
+
+                    Rectangle {
+                        x: (parent.width - 2px) / 2;
+                        y: 2px;
+                        width: 2px;
+                        height: 5px;
+                        border-radius: 1px;
+                        background: root.active ? Theme.info : Theme.text-muted;
+                        animate background { duration: Theme.motion; easing: ease-out; }
+                    }
+                }
+            }
+        }
+
+        VerticalLayout {
+            width: 108px;
+            horizontal-stretch: 0;
+            alignment: center;
+            spacing: 5px;
+
+            HorizontalLayout {
+                alignment: center;
+                KeycapBadge {
+                    text: "中键 · " + root.title-height-text;
+                }
+            }
+
+            HorizontalLayout {
+                alignment: center;
+                Path {
+                    width: 48px;
+                    height: 12px;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: 48;
+                    viewbox-height: 12;
+                    stroke: root.active ? Theme.info : Theme.text-muted;
+                    stroke-width: 1.4px;
+                    commands: "M 4 6 L 44 6 M 39 2 L 44 6 L 39 10";
+                }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            border-radius: Theme.radius-sm;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: root.active ? Theme.info-border : Theme.border;
+            animate border-color { duration: Theme.motion; easing: ease-out; }
+
+            Text {
+                x: 8px;
+                y: 5px;
+                text: "显示器 2";
+                color: Theme.text-muted;
+                font-size: Theme.font-xs;
+            }
+
+            Rectangle {
+                x: (parent.width - self.width) / 2 + 14px;
+                y: (parent.height - self.height) / 2 + 2px;
+                width: 108px;
+                height: 38px;
+                border-radius: Theme.radius-xs;
+                background: root.active ? Theme.info-soft : Theme.surface-elevated;
+                border-width: 1px;
+                border-color: root.active ? Theme.info : Theme.border;
+                clip: true;
+                animate background, border-color { duration: Theme.motion; easing: ease-out; }
+
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: 8px;
+                    background: root.active ? Theme.info-soft : Theme.surface-hover;
+                }
+
+                Rectangle {
+                    x: 8px;
+                    y: 15px;
+                    width: 52px;
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: root.active ? Theme.info-border : Theme.border;
+                }
+
+                Rectangle {
+                    x: 8px;
+                    y: 22px;
+                    width: 74px;
+                    height: 3px;
+                    border-radius: 1.5px;
+                    background: root.active ? Theme.info-border : Theme.border;
+                }
+            }
+        }
+    }
+}
+
+export component WindowGlyph inherits Rectangle {
+    in property <bool> is-close: false;
+    in property <color> glyph-color: Theme.text-secondary;
+
+    if root.is-close : Path {
+        width: 10px;
+        height: 10px;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 10;
+        viewbox-height: 10;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        stroke: root.glyph-color;
+        stroke-width: 1.2px;
+        commands: "M 1 1 L 9 9 M 9 1 L 1 9";
+    }
+
+    if !root.is-close : Rectangle {
+        width: 10px;
+        height: 1.2px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        background: root.glyph-color;
+    }
+}
+
+export component WindowButton inherits Rectangle {
+    in property <bool> is-close: false;
+    in property <bool> danger: false;
+    callback clicked();
+
+    width: 44px;
+    vertical-stretch: 1;
+    background: ta.pressed
+        ? (root.danger ? Theme.danger-pressed : Theme.surface-active)
+        : (ta.has-hover ? (root.danger ? Theme.danger : Theme.surface-hover) : transparent);
+    animate background { duration: Theme.motion; easing: ease-out; }
+
+    WindowGlyph {
+        width: parent.width;
+        height: parent.height;
+        is-close: root.is-close;
+        glyph-color: (ta.has-hover && root.danger) ? Theme.danger-on-solid : Theme.text-secondary;
+    }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component AppTitleBar inherits Rectangle {
+    in property <string> title;
+    in property <bool> show-minimize: true;
+    callback close();
+    callback minimize();
+    callback drag-request();
+
+    height: 40px;
+    background: Theme.chrome-bg;
+
+    drag-area := TouchArea {
+        width: root.show-minimize ? parent.width - 88px : parent.width - 44px;
+        height: parent.height;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                root.drag-request();
+            }
+        }
+    }
+
+    Text {
+        x: 16px;
+        width: parent.width - 140px;
+        height: parent.height;
+        text: root.title;
+        color: Theme.text-secondary;
+        font-size: Theme.font-sm;
+        font-weight: 500;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    Rectangle {
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border-subtle;
+    }
+
+    WindowButton {
+        x: parent.width - 88px;
+        width: 44px;
+        height: parent.height;
+        visible: root.show-minimize;
+        clicked => { root.minimize(); }
+    }
+
+    WindowButton {
+        x: parent.width - 44px;
+        width: 44px;
+        height: parent.height;
+        is-close: true;
+        danger: true;
+        clicked => { root.close(); }
+    }
+}
+
+export component AppToast inherits Rectangle {
+    in property <string> text;
+
+    height: 36px;
+    border-radius: self.height / 2;
+    background: Theme.toast-bg;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    drop-shadow-color: Theme.overlay-shadow;
+    drop-shadow-blur: 10px;
+
+    Text {
+        x: 16px;
+        width: parent.width - 32px;
+        height: parent.height;
+        text: root.text;
+        color: Theme.toast-text;
+        font-size: Theme.font-sm;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}

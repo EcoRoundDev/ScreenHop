@@ -4,6 +4,19 @@ on:
   push:
     tags:
       - 'v*.*.*'
+  workflow_call:
+    inputs:
+      tag_name:
+        required: true
+        type: string
+      target_ref:
+        required: false
+        type: string
+        default: ''
+      release_id:
+        required: false
+        type: string
+        default: ''
   workflow_dispatch:
 
 permissions:
@@ -29,23 +42,34 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_ref || github.sha }}
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
 
-      - name: Verify tag matches Cargo.toml version
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Verify tag matches Cargo.toml versions
+        if: inputs.tag_name != '' || startsWith(github.ref, 'refs/tags/')
         shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.tag_name }}
         run: |
-          $tag = $env:GITHUB_REF -replace "refs/tags/v", ""
-          $line = Select-String -Path Cargo.toml -Pattern '^version = "(.*)"' | Select-Object -First 1
-          $ver = $line.Matches[0].Groups[1].Value
-          Write-Output "tag: $tag, Cargo.toml: $ver"
-          if ($tag -ne $ver) {
-            Write-Error "待发布 tag v$tag 与 Cargo.toml 版本 $ver 不一致"
+          $rawTag = if ($env:INPUT_TAG) { $env:INPUT_TAG } else { $env:GITHUB_REF -replace '^refs/tags/', '' }
+          $tag = $rawTag -replace '^v', ''
+          $found = Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"'
+          $versions = @($found | ForEach-Object { $_.Matches[0].Groups[1].Value })
+          if ($versions.Count -lt 2) {
+            Write-Error "未能从 Cargo.toml 解析出全部版本号（期望至少 2 处，实际 $($versions.Count) 处）"
             exit 1
+          }
+          foreach ($ver in $versions) {
+            Write-Output "tag: $tag, Cargo.toml: $ver"
+            if ($tag -ne $ver) {
+              Write-Error "待发布 tag v$tag 与 Cargo.toml 版本 $ver 不一致"
+              exit 1
+            }
           }
 
       - name: Build release
@@ -54,8 +78,12 @@ jobs:
       - name: Get version
         id: get_version
         shell: pwsh
+        env:
+          INPUT_TAG: ${{ inputs.tag_name }}
         run: |
-          if ($env:GITHUB_REF -like "refs/tags/*") {
+          if ($env:INPUT_TAG) {
+            $version = $env:INPUT_TAG
+          } elseif ($env:GITHUB_REF -like "refs/tags/*") {
             $version = $env:GITHUB_REF -replace "refs/tags/", ""
           } else {
             $version = "latest"
@@ -91,6 +119,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target_ref || github.sha }}
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
@@ -100,16 +130,26 @@ jobs:
       - name: Install cargo-bundle
         run: cargo install cargo-bundle
 
-      - name: Verify tag matches Cargo.toml version
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Verify tag matches Cargo.toml versions
+        if: inputs.tag_name != '' || startsWith(github.ref, 'refs/tags/')
+        env:
+          INPUT_TAG: ${{ inputs.tag_name }}
         run: |
-          TAG_VERSION="${GITHUB_REF#refs/tags/v}"
-          CARGO_VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          echo "tag: $TAG_VERSION, Cargo.toml: $CARGO_VERSION"
-          if [ "$TAG_VERSION" != "$CARGO_VERSION" ]; then
-            echo "::error::待发布 tag v$TAG_VERSION 与 Cargo.toml 版本 $CARGO_VERSION 不一致"
+          RAW_TAG="${INPUT_TAG:-${GITHUB_REF#refs/tags/}}"
+          TAG_VERSION="${RAW_TAG#v}"
+          VERSIONS=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' Cargo.toml)
+          COUNT=$(printf '%s\n' "$VERSIONS" | sed '/^$/d' | wc -l | tr -d ' ')
+          if [ "$COUNT" -lt 2 ]; then
+            echo "::error::未能从 Cargo.toml 解析出全部版本号（期望至少 2 处，实际 $COUNT 处）"
             exit 1
           fi
+          for CARGO_VERSION in $VERSIONS; do
+            echo "tag: $TAG_VERSION, Cargo.toml: $CARGO_VERSION"
+            if [ "$TAG_VERSION" != "$CARGO_VERSION" ]; then
+              echo "::error::待发布 tag v$TAG_VERSION 与 Cargo.toml 版本 $CARGO_VERSION 不一致"
+              exit 1
+            fi
+          done
 
       - name: Build .app bundle
         run: cargo bundle --release --target ${{ matrix.target }}
@@ -121,8 +161,12 @@ jobs:
 
       - name: Get version
         id: get_version
+        env:
+          INPUT_TAG: ${{ inputs.tag_name }}
         run: |
-          if [[ $GITHUB_REF == refs/tags/* ]]; then
+          if [ -n "$INPUT_TAG" ]; then
+            VERSION="$INPUT_TAG"
+          elif [[ $GITHUB_REF == refs/tags/* ]]; then
             VERSION=${GITHUB_REF#refs/tags/}
           else
             VERSION="latest"
@@ -191,8 +235,12 @@ jobs:
 
       - name: Get version
         id: get_version
+        env:
+          INPUT_TAG: ${{ inputs.tag_name }}
         run: |
-          if [[ $GITHUB_REF == refs/tags/* ]]; then
+          if [ -n "$INPUT_TAG" ]; then
+            VERSION="$INPUT_TAG"
+          elif [[ $GITHUB_REF == refs/tags/* ]]; then
             VERSION=${GITHUB_REF#refs/tags/}
           else
             VERSION="latest"
@@ -210,9 +258,9 @@ jobs:
           name: macos-macOS-universal
           path: ScreenHop-macOS-universal-*.zip
 
-  # 发布 Release
+  # 原子上传资产并转正 Release（先上传到 Draft，全部完成后再发布，避免客户端遇到空资产竞态）
   release:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: inputs.tag_name != '' || startsWith(github.ref, 'refs/tags/')
     needs: [build-windows, build-macos, build-macos-universal]
     runs-on: ubuntu-latest
 
@@ -223,39 +271,108 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Get version
-        id: get_version
-        run: |
-          VERSION=${GITHUB_REF#refs/tags/}
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
-
-      - name: Create Release
-        uses: softprops/action-gh-release@v1
-        with:
-          files: artifacts/**/*.zip
-          name: Release ${{ steps.get_version.outputs.version }}
-          body: |
-            ## ScreenHop ${{ steps.get_version.outputs.version }}
-
-            ### 📥 下载选择 (Download Options)
-
-            #### Windows
-            - 💻 **64位 (通用)**: `ScreenHop-win-x64-....zip`
-            - 🖥️ **32位**: `ScreenHop-win-x86-....zip`
-            - 📱 **ARM64**: `ScreenHop-win-arm64-....zip`
-
-            #### macOS
-            - 🌐 **通用版 (Universal)**: `ScreenHop-macOS-universal-....zip` ✅ 推荐
-            - 🍎 **Apple Silicon**: `ScreenHop-macOS-arm64-....zip`
-            - 🖥️ **Intel**: `ScreenHop-macOS-x86_64-....zip`
-
-            ### 使用方法
-            **Windows**: 解压后运行 `screenhop.exe`
-            **macOS**: 解压后运行 `screenhop`，首次需在 **系统设置 → 隐私与安全性 → 辅助功能** 中授权
-
-            ---
-            *Rust cross-platform build*
-          draft: false
-          prerelease: false
+      - name: Upload assets and publish release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag_name }}
+          INPUT_TARGET_REF: ${{ inputs.target_ref }}
+          INPUT_RELEASE_ID: ${{ inputs.release_id }}
+        run: |
+          set -euo pipefail
+
+          TAG="${INPUT_TAG:-${GITHUB_REF#refs/tags/}}"
+          TARGET_COMMITISH="${INPUT_TARGET_REF:-$GITHUB_SHA}"
+
+          shopt -s nullglob
+          ZIPS=(artifacts/ScreenHop-*-"${TAG}".zip)
+          if [ "${#ZIPS[@]}" -ne 6 ]; then
+            echo "::error::期望找到 6 个对应 ${TAG} 的安装包，实际找到 ${#ZIPS[@]} 个: ${ZIPS[*]}"
+            ls -la artifacts
+            exit 1
+          fi
+
+          RELEASE_ID="$INPUT_RELEASE_ID"
+          if [ -z "$RELEASE_ID" ]; then
+            RELEASE_ID=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=50" \
+              | jq -r --arg tag "$TAG" 'first(.[] | select(.tag_name == $tag) | .id) // empty')
+          fi
+
+          if [ -z "$RELEASE_ID" ]; then
+            echo "Creating draft release for ${TAG}..."
+            RELEASE_ID=$(gh api -X POST "repos/${GITHUB_REPOSITORY}/releases" \
+              -f tag_name="${TAG}" \
+              -f target_commitish="${TARGET_COMMITISH}" \
+              -f name="Release ${TAG}" \
+              -F draft=true \
+              -F prerelease=false \
+              -F generate_release_notes=true \
+              --jq .id)
+          fi
+
+          echo "Target release id: ${RELEASE_ID} (tag: ${TAG})"
+
+          EXISTING_ASSETS=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?per_page=100")
+          for zip_path in "${ZIPS[@]}"; do
+            asset_name=$(basename "$zip_path")
+            old_asset_id=$(printf '%s' "$EXISTING_ASSETS" | jq -r --arg name "$asset_name" 'first(.[] | select(.name == $name) | .id) // empty')
+            if [ -n "$old_asset_id" ]; then
+              echo "Deleting existing asset ${asset_name} (id: ${old_asset_id})..."
+              gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/assets/${old_asset_id}"
+            fi
+            echo "Uploading ${asset_name}..."
+            encoded_name=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$asset_name")
+            curl -fsSL --retry 3 --retry-delay 2 -X POST \
+              -H "Authorization: Bearer ${GH_TOKEN}" \
+              -H "Accept: application/vnd.github+json" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              -H "Content-Type: application/zip" \
+              --data-binary "@${zip_path}" \
+              "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}/assets?name=${encoded_name}" \
+              > /dev/null
+          done
+
+          EXISTING_BODY=$(gh api "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" --jq '.body // ""')
+          DOWNLOAD_SECTION=$(cat <<EOF
+          ### 📥 下载选择 (Download Options)
+
+          #### Windows
+          - 💻 **64位 (通用)**: \`ScreenHop-win-x64-${TAG}.zip\`
+          - 🖥️ **32位**: \`ScreenHop-win-x86-${TAG}.zip\`
+          - 📱 **ARM64**: \`ScreenHop-win-arm64-${TAG}.zip\`
+
+          #### macOS
+          - 🌐 **通用版 (Universal)**: \`ScreenHop-macOS-universal-${TAG}.zip\` ✅ 推荐
+          - 🍎 **Apple Silicon**: \`ScreenHop-macOS-arm64-${TAG}.zip\`
+          - 🖥️ **Intel**: \`ScreenHop-macOS-x86_64-${TAG}.zip\`
+
+          ### 使用方法
+          **Windows**: 解压后运行 \`screenhop.exe\`
+          **macOS**: 解压后运行 \`ScreenHop.app\`，首次需在 **系统设置 → 隐私与安全性 → 辅助功能** 中授权
+
+          ---
+          *Rust cross-platform build*
+          EOF
+          )
+
+          CLEAN_BODY=$(python3 - "$EXISTING_BODY" <<'PY'
+          import sys
+          body = sys.argv[1]
+          marker = "<!-- screenhop-download-options -->"
+          if marker in body:
+              body = body.split(marker, 1)[0]
+          print(body.rstrip())
+          PY
+          )
+
+          if [ -n "$CLEAN_BODY" ]; then
+            FINAL_BODY=$(printf '%s\n\n<!-- screenhop-download-options -->\n%s\n' "$CLEAN_BODY" "$DOWNLOAD_SECTION")
+          else
+            FINAL_BODY=$(printf '## ScreenHop %s\n\n<!-- screenhop-download-options -->\n%s\n' "$TAG" "$DOWNLOAD_SECTION")
+          fi
+
+          echo "Publishing release ${TAG}..."
+          jq -n \
+            --arg name "Release ${TAG}" \
+            --arg body "$FINAL_BODY" \
+            '{name: $name, body: $body, draft: false, prerelease: false}' \
+            | gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${RELEASE_ID}" --input - > /dev/null

@@ -2,6 +2,7 @@ fn main() {
     #[cfg(target_os = "windows")]
     {
         println!("cargo:rerun-if-changed=icon.rc");
+        println!("cargo:rerun-if-changed=assets/icon.ico");
         println!("cargo:rerun-if-changed=icon.debug.rc");
         println!("cargo:rerun-if-changed=app.manifest");
         println!("cargo:rerun-if-changed=app.debug.manifest");

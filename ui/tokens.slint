@@ -1,0 +1,93 @@
+export enum ButtonKind { primary, secondary, ghost, danger }
+
+export enum PillTone { neutral, success, warning, danger, info }
+
+export global Theme {
+    in-out property <bool> dark: false;
+    in-out property <string> font-family: "";
+    in-out property <string> mono-font-family: "";
+    in-out property <length> mono-y-offset: 0px;
+
+    out property <color> chrome-bg: dark ? #0B0C0E : #F3F4F6;
+    out property <color> bg: dark ? #0F1012 : #FAFAFB;
+    out property <color> surface: dark ? #141518 : #FFFFFF;
+    out property <color> surface-elevated: dark ? #1B1D21 : #F2F3F5;
+    out property <color> surface-hover: dark ? #23262B : #E8EAEE;
+    out property <color> surface-active: dark ? #2B2E35 : #DFE2E7;
+    out property <color> segmented-active: dark ? #262930 : #FFFFFF;
+    out property <color> track: dark ? #26292E : #DFE2E7;
+    out property <color> track-hover: dark ? #31353C : #D3D7DF;
+    out property <color> toast-bg: dark ? #1B1D21 : #141518;
+
+    out property <color> border-subtle: dark ? #1E2024 : #ECEEF1;
+    out property <color> border: dark ? #26292E : #E1E3E7;
+    out property <color> border-strong: dark ? #3A3E45 : #C7CBD2;
+    out property <color> border-focus: dark ? #525863 : #9CA3AF;
+
+    out property <color> primary: dark ? #F4F4F6 : #141518;
+    out property <color> primary-hover: dark ? #FFFFFF : #26282E;
+    out property <color> primary-pressed: dark ? #DCDDE2 : #07080A;
+    out property <color> primary-muted: dark ? #23262B : #E8EAEE;
+    out property <color> text-on-accent: dark ? #0B0C0E : #FFFFFF;
+
+    out property <color> text: dark ? #F4F4F6 : #111215;
+    out property <color> text-body: dark ? #D3D4D8 : #2E3137;
+    out property <color> text-secondary: dark ? #9C9DA3 : #636770;
+    out property <color> text-muted: dark ? #6A6C72 : #8D929C;
+    out property <color> toast-text: #F4F4F6;
+
+    out property <color> toggle-thumb-off: dark ? #B4B6BD : #FFFFFF;
+    out property <color> slider-thumb: dark ? #F4F4F6 : #FFFFFF;
+    out property <color> thumb-shadow: #00000033;
+    out property <color> overlay-shadow: #00000040;
+
+    out property <color> danger: dark ? #FF6161 : #DC2626;
+    out property <color> danger-hover: dark ? #FF4747 : #B91C1C;
+    out property <color> danger-pressed: dark ? #E03E3E : #991B1B;
+    out property <color> danger-soft: dark ? #FF616124 : #DC262614;
+    out property <color> danger-border: dark ? #FF616145 : #DC262633;
+    out property <color> danger-on-solid: #FFFFFF;
+
+    out property <color> success: dark ? #59D499 : #059669;
+    out property <color> success-soft: dark ? #59D49924 : #05966914;
+    out property <color> success-border: dark ? #59D49945 : #05966933;
+
+    out property <color> warning: dark ? #FFC533 : #D97706;
+    out property <color> warning-soft: dark ? #FFC53324 : #D9770614;
+    out property <color> warning-border: dark ? #FFC53345 : #D9770633;
+
+    out property <color> info: dark ? #57C1FF : #0284C7;
+    out property <color> info-soft: dark ? #57C1FF24 : #0284C714;
+    out property <color> info-border: dark ? #57C1FF45 : #0284C733;
+
+    out property <brush> brand-stripe: @linear-gradient(135deg, #FF5757 0%, #A1131A 100%);
+    out property <brush> brand-tile-bg: @linear-gradient(135deg, #3B82F6 0%, #8B5CF6 50%, #EC4899 100%);
+    out property <color> brand-tile-rim: #FFFFFF40;
+    out property <color> brand-tile-ghost: #FFFFFF4D;
+    out property <color> brand-tile-ghost-border: #FFFFFF99;
+    out property <color> brand-tile-window: #FFFFFFF2;
+    out property <color> brand-tile-titlebar: #F1F5F9;
+    out property <color> brand-tile-accent: #FFFFFFCC;
+
+    out property <length> radius-xs: 4px;
+    out property <length> radius-sm: 6px;
+    out property <length> radius-control: 8px;
+    out property <length> radius-card: 10px;
+    out property <length> radius-dialog: 12px;
+
+    out property <length> gap-1: 4px;
+    out property <length> gap-2: 8px;
+    out property <length> gap-3: 12px;
+    out property <length> gap-4: 16px;
+    out property <length> gap-5: 24px;
+
+    out property <length> font-xs: 11px;
+    out property <length> font-sm: 12px;
+    out property <length> font-md: 13px;
+    out property <length> font-lg: 15px;
+    out property <length> font-xl: 20px;
+
+    out property <duration> motion-fast: 80ms;
+    out property <duration> motion: 120ms;
+    out property <duration> motion-slow: 200ms;
+}

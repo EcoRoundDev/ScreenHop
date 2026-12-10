@@ -1,5 +1,5 @@
 use anyhow::Result;
-use muda::{Menu, MenuItem, PredefinedMenuItem};
+use muda::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use screenhop::config::AppConfig;
 use screenhop_platform::{AutoStart, AutoStartStatus, BlockReason};
 use slint::ComponentHandle;
@@ -155,11 +155,9 @@ fn reconcile_permissions(
 ) -> Option<crate::macos_runtime::HookStatus> {
     let cfg = config.lock().ok()?.clone();
     let status = crate::macos_runtime::reconcile(&cfg, force);
-    items.status_item.set_text(format!(
-        "{}：{}",
-        screenhop::app_name(),
-        permission_text(&status).1
-    ));
+    items
+        .status_item
+        .set_text(format_status_header(permission_text(&status).1));
     Some(status)
 }
 
@@ -353,7 +351,7 @@ fn do_check_update(
                                     });
 
                                     let _ = dialog.show();
-                                    crate::slint_ui::activate_window(&dialog.window());
+                                    crate::slint_ui::activate_window(&dialog);
 
                                     // 共享状态供后台线程和UI线程通讯 (progress, text, can_cancel, finished)
                                     let progress_state = Arc::new(std::sync::Mutex::new((
@@ -556,31 +554,57 @@ fn do_check_update(
 }
 
 struct MenuItems {
-    #[cfg(target_os = "macos")]
     status_item: MenuItem,
-    toggle_item: MenuItem,
-    autostart_item: MenuItem,
+    toggle_item: CheckMenuItem,
+    autostart_item: CheckMenuItem,
     #[cfg(target_os = "windows")]
-    admin_item: MenuItem,
-    auto_check_update_item: MenuItem,
-    proxy_enable_item: MenuItem,
+    admin_item: CheckMenuItem,
+    auto_check_update_item: CheckMenuItem,
+    proxy_enable_item: CheckMenuItem,
+}
+
+fn format_status_header(state_label: &str) -> String {
+    format!(
+        "{} v{} · {}",
+        screenhop::app_name(),
+        env!("CARGO_PKG_VERSION"),
+        state_label
+    )
+}
+
+#[cfg(not(target_os = "macos"))]
+fn runtime_status_label(hook_enabled: bool) -> &'static str {
+    match (hook_enabled, screenhop_platform::is_running_as_admin()) {
+        (true, true) => "已启用（管理员）",
+        (true, false) => "已启用",
+        (false, true) => "已暂停（管理员）",
+        (false, false) => "已暂停",
+    }
+}
+
+fn set_hook_menu(items: &MenuItems, enabled: bool) {
+    items.toggle_item.set_checked(enabled);
+    #[cfg(not(target_os = "macos"))]
+    items
+        .status_item
+        .set_text(format_status_header(runtime_status_label(enabled)));
 }
 
 fn set_autostart_menu(items: &MenuItems, enabled: bool) {
-    items.autostart_item.set_text(if enabled {
-        "✓ 开机自动启动"
-    } else {
-        "  开机自动启动"
-    });
+    items.autostart_item.set_checked(enabled);
 }
 
 #[cfg(target_os = "windows")]
 fn set_admin_menu(items: &MenuItems, enabled: bool) {
-    items.admin_item.set_text(if enabled {
-        "✓ 以管理员身份启动"
-    } else {
-        "  以管理员身份启动"
-    });
+    items.admin_item.set_checked(enabled);
+}
+
+fn set_auto_check_menu(items: &MenuItems, enabled: bool) {
+    items.auto_check_update_item.set_checked(enabled);
+}
+
+fn set_proxy_menu(items: &MenuItems, enabled: bool) {
+    items.proxy_enable_item.set_checked(enabled);
 }
 
 #[cfg(target_os = "windows")]
@@ -592,6 +616,7 @@ fn handle_windows_admin_change(
     settings: Option<&crate::slint_ui::MainWindow>,
 ) {
     if screenhop::is_dev_build() {
+        set_admin_menu(items, false);
         return;
     }
 
@@ -625,6 +650,7 @@ fn handle_windows_admin_change(
         }
 
         if ADMIN_ELEVATE_INFLIGHT.swap(true, Ordering::SeqCst) {
+            set_admin_menu(items, true);
             return;
         }
         if let Ok(mut cfg) = config.lock() {
@@ -701,8 +727,25 @@ fn handle_windows_admin_change(
     }
 }
 
+fn theme_to_index(theme: screenhop::config::Theme) -> i32 {
+    match theme {
+        screenhop::config::Theme::Light => 0,
+        screenhop::config::Theme::Dark => 1,
+        screenhop::config::Theme::Auto => 2,
+    }
+}
+
+fn index_to_theme(index: i32) -> screenhop::config::Theme {
+    match index {
+        0 => screenhop::config::Theme::Light,
+        1 => screenhop::config::Theme::Dark,
+        _ => screenhop::config::Theme::Auto,
+    }
+}
+
 #[derive(Clone, PartialEq)]
 struct SettingsSnapshot {
+    theme: screenhop::config::Theme,
     dark: bool,
     disable_hook: bool,
     run_as_admin: bool,
@@ -718,6 +761,7 @@ struct SettingsSnapshot {
 impl SettingsSnapshot {
     fn from_config(cfg: &AppConfig, dark: bool) -> Self {
         Self {
+            theme: cfg.theme,
             dark,
             disable_hook: cfg.disable_hook,
             run_as_admin: cfg.run_as_admin,
@@ -785,6 +829,7 @@ fn refresh_settings_window(
     let full = previous.is_none();
     let stale = |equal: bool| full || !equal;
     let theme_same = previous.as_ref().map_or(false, |p| p.dark == snapshot.dark);
+    let theme_mode_same = previous.as_ref().map_or(false, |p| p.theme == snapshot.theme);
     let hook_same = previous
         .as_ref()
         .map_or(false, |p| p.disable_hook == snapshot.disable_hook);
@@ -819,6 +864,9 @@ fn refresh_settings_window(
     let apply_started = std::time::Instant::now();
     if stale(theme_same) {
         crate::slint_ui::apply_theme_main(window, dark);
+    }
+    if stale(theme_mode_same) {
+        window.set_theme_mode(theme_to_index(cfg.theme));
     }
     if full {
         window.set_version_text(env!("CARGO_PKG_VERSION").into());
@@ -932,7 +980,7 @@ fn ensure_system_theme(config: &Arc<Mutex<AppConfig>>) {
         .lock()
         .map(|cfg| cfg.theme == screenhop::config::Theme::Auto)
         .unwrap_or(false);
-    if !auto || crate::slint_ui::cached_system_dark().is_some() {
+    if !auto {
         return;
     }
     crate::slint_ui::refresh_system_dark(|_| {});
@@ -1016,11 +1064,7 @@ fn create_settings_window(
         if let Ok(mut cfg) = config_clone.lock() {
             cfg.disable_hook = !enabled;
             crate::app::set_hook_enabled(enabled);
-            items_clone.toggle_item.set_text(if enabled {
-                "禁用鼠标中键移动"
-            } else {
-                "启用鼠标中键移动"
-            });
+            set_hook_menu(&items_clone, enabled);
             if let Err(err) = cfg.save() {
                 log::error!("保存配置失败: {}", err);
             }
@@ -1052,6 +1096,38 @@ fn create_settings_window(
         }
         if let Some(window) = weak.upgrade() {
             window.set_title_height_text(format!("{} px", value.round() as i32).into());
+        }
+    });
+
+    let weak = window.as_weak();
+    let config_clone = config.clone();
+    window.on_theme_changed(move |mode| {
+        let theme = index_to_theme(mode);
+        if let Ok(mut cfg) = config_clone.lock() {
+            cfg.theme = theme;
+            if let Err(err) = cfg.save() {
+                log::error!("保存配置失败: {}", err);
+            }
+        }
+        crate::slint_ui::set_configured_theme(theme);
+        let dark = crate::slint_ui::effective_dark(theme);
+        if let Some(window) = weak.upgrade() {
+            crate::slint_ui::apply_theme_main(&window, dark);
+            APPLIED_SETTINGS.with(|applied| {
+                if let Some(snapshot) = applied.borrow_mut().as_mut() {
+                    snapshot.theme = theme;
+                    snapshot.dark = dark;
+                }
+            });
+            let msg = match theme {
+                screenhop::config::Theme::Light => "已切换为亮色主题",
+                screenhop::config::Theme::Dark => "已切换为暗色主题",
+                screenhop::config::Theme::Auto => "已切换为跟随系统主题",
+            };
+            toast(&window, msg);
+        }
+        if theme == screenhop::config::Theme::Auto {
+            crate::slint_ui::refresh_system_dark(|_| {});
         }
     });
 
@@ -1176,11 +1252,7 @@ fn create_settings_window(
     window.on_proxy_enabled_toggled(move |enabled| {
         if let Ok(mut cfg) = config_clone.lock() {
             cfg.proxy_enabled = enabled;
-            items_clone.proxy_enable_item.set_text(if enabled {
-                "✓ 启用代理"
-            } else {
-                "  启用代理"
-            });
+            set_proxy_menu(&items_clone, enabled);
             if enabled && cfg.proxy_url.is_empty() {
                 cfg.proxy_url = "socks5://127.0.0.1:2888".to_string();
             }
@@ -1224,7 +1296,7 @@ fn create_settings_window(
                 cfg.proxy_username = None;
                 cfg.proxy_password = None;
             }
-            items_clone.proxy_enable_item.set_text("✓ 启用代理");
+            set_proxy_menu(&items_clone, true);
             if let Err(err) = cfg.save() {
                 log::error!("保存配置失败: {}", err);
             }
@@ -1250,11 +1322,7 @@ fn create_settings_window(
         }
         if let Ok(mut cfg) = config_clone.lock() {
             cfg.auto_check_update = enabled;
-            items_clone.auto_check_update_item.set_text(if enabled {
-                "✓ 启动时检查更新"
-            } else {
-                "  启动时检查更新"
-            });
+            set_auto_check_menu(&items_clone, enabled);
             if let Err(err) = cfg.save() {
                 log::error!("保存配置失败: {}", err);
             }
@@ -1283,7 +1351,7 @@ fn create_settings_window(
     });
 
     let _ = window.show();
-    crate::slint_ui::activate_window(&window.window());
+    crate::slint_ui::activate_window(&window);
     Some(window)
 }
 
@@ -1294,33 +1362,37 @@ pub fn run_app(config: AppConfig, open_settings: bool) -> Result<()> {
 
     crate::slint_ui::refresh_system_dark(|_| {});
 
+    let (initial_hook_enabled, initial_run_as_admin, initial_auto_check, initial_proxy_enabled) =
+        config
+            .lock()
+            .map(|cfg| {
+                (
+                    !cfg.disable_hook,
+                    cfg.run_as_admin,
+                    cfg.auto_check_update,
+                    cfg.proxy_enabled,
+                )
+            })
+            .unwrap_or((true, false, true, false));
+
     let menu = Menu::new();
 
-    let status_suffix = if cfg!(target_os = "macos") {
-        "正在启动"
-    } else if screenhop_platform::is_running_as_admin() {
-        "已启动（管理员）"
-    } else {
-        "已启动"
-    };
-    let status_item = MenuItem::new(
-        format!("{}：{}", screenhop::app_name(), status_suffix),
-        false,
-        None,
-    );
     #[cfg(target_os = "macos")]
-    let permissions_item = MenuItem::with_id(MENU_ID_PERMISSIONS, "权限设置…", true, None);
-    let toggle_item = MenuItem::with_id(
+    let status_suffix = "正在启动";
+    #[cfg(not(target_os = "macos"))]
+    let status_suffix = runtime_status_label(initial_hook_enabled);
+    let status_item = MenuItem::new(format_status_header(status_suffix), false, None);
+
+    #[cfg(target_os = "macos")]
+    let permissions_item = MenuItem::with_id(MENU_ID_PERMISSIONS, "辅助功能权限…", true, None);
+    let toggle_item = CheckMenuItem::with_id(
         MENU_ID_TOGGLE,
-        if config.lock().unwrap().disable_hook {
-            "启用鼠标中键移动"
-        } else {
-            "禁用鼠标中键移动"
-        },
+        "鼠标中键点击移动窗口",
         true,
+        initial_hook_enabled,
         None,
     );
-    let settings_item = MenuItem::with_id(MENU_ID_SETTINGS, "设置...", true, None);
+    let settings_item = MenuItem::with_id(MENU_ID_SETTINGS, "打开设置…", true, None);
     let autostart_status = match current_autostart_status(&config) {
         Ok(status) => {
             if let Ok(mut cfg) = config.lock() {
@@ -1343,86 +1415,85 @@ pub fn run_app(config: AppConfig, open_settings: bool) -> Result<()> {
             AutoStartStatus::disabled("读取开机自启动状态失败")
         }
     };
-    let autostart_item = MenuItem::with_id(
+    let autostart_item = CheckMenuItem::with_id(
         MENU_ID_AUTOSTART,
-        if autostart_status.enabled {
-            "✓ 开机自动启动"
-        } else {
-            "  开机自动启动"
-        },
+        "开机自动启动",
         true,
+        autostart_status.enabled,
         None,
     );
     #[cfg(target_os = "windows")]
-    let admin_item = MenuItem::with_id(
+    let admin_item = CheckMenuItem::with_id(
         MENU_ID_RUN_AS_ADMIN,
-        if config.lock().map(|cfg| cfg.run_as_admin).unwrap_or(false) {
-            "✓ 以管理员身份启动"
-        } else {
-            "  以管理员身份启动"
-        },
+        "以管理员身份启动",
         true,
+        initial_run_as_admin,
         None,
     );
-    let update_item = MenuItem::with_id(MENU_ID_CHECK_UPDATE, "检查更新", true, None);
-    let auto_check_update_item = MenuItem::with_id(
+    #[cfg(not(target_os = "windows"))]
+    let _ = initial_run_as_admin;
+
+    let update_item = MenuItem::with_id(MENU_ID_CHECK_UPDATE, "立即检查更新…", true, None);
+    let auto_check_update_item = CheckMenuItem::with_id(
         MENU_ID_AUTO_CHECK_UPDATE,
-        if config.lock().unwrap().auto_check_update {
-            "✓ 启动时检查更新"
-        } else {
-            "  启动时检查更新"
-        },
+        "启动时自动检查更新",
         true,
+        initial_auto_check,
         None,
     );
 
-    let proxy_menu = muda::Submenu::new("代理设置", true);
-    let proxy_enable_item = MenuItem::with_id(
+    let proxy_menu = Submenu::new("代理设置", true);
+    let proxy_enable_item = CheckMenuItem::with_id(
         MENU_ID_PROXY_ENABLE,
-        {
-            let cfg = config.lock().unwrap();
-            if cfg.proxy_enabled {
-                "✓ 启用代理"
-            } else {
-                "  启用代理"
-            }
-        },
+        "通过代理检查更新",
         true,
+        initial_proxy_enabled,
         None,
     );
-    let proxy_settings_item = MenuItem::with_id(MENU_ID_PROXY_SETTINGS, "代理设置...", true, None);
+    let proxy_settings_item =
+        MenuItem::with_id(MENU_ID_PROXY_SETTINGS, "代理服务器设置…", true, None);
     proxy_menu.append(&proxy_enable_item).ok();
+    proxy_menu.append(&PredefinedMenuItem::separator()).ok();
     proxy_menu.append(&proxy_settings_item).ok();
 
-    let separator = PredefinedMenuItem::separator();
-    let quit_item = MenuItem::with_id(MENU_ID_QUIT, "退出", true, None);
+    let quit_item = MenuItem::with_id(
+        MENU_ID_QUIT,
+        format!("退出 {}", screenhop::app_name()),
+        true,
+        None,
+    );
+
+    if screenhop::is_dev_build() {
+        autostart_item.set_enabled(false);
+        #[cfg(target_os = "windows")]
+        admin_item.set_enabled(false);
+        update_item.set_enabled(false);
+        auto_check_update_item.set_enabled(false);
+    }
 
     menu.append(&status_item).ok();
-    menu.append(&separator).ok();
+    menu.append(&PredefinedMenuItem::separator()).ok();
     menu.append(&toggle_item).ok();
     menu.append(&settings_item).ok();
     #[cfg(target_os = "macos")]
     menu.append(&permissions_item).ok();
-    if screenhop::is_dev_build() {
-        autostart_item.set_enabled(false);
-        update_item.set_enabled(false);
-        auto_check_update_item.set_enabled(false);
-    }
+    menu.append(&PredefinedMenuItem::separator()).ok();
     menu.append(&autostart_item).ok();
     #[cfg(target_os = "windows")]
     menu.append(&admin_item).ok();
-    menu.append(&update_item).ok();
-    menu.append(&auto_check_update_item).ok();
+    menu.append(&PredefinedMenuItem::separator()).ok();
     menu.append(&proxy_menu).ok();
+    menu.append(&auto_check_update_item).ok();
+    menu.append(&update_item).ok();
     menu.append(&PredefinedMenuItem::separator()).ok();
     menu.append(&quit_item).ok();
 
-    // 创建托盘图标
     let icon = create_tray_icon_image();
     let _tray = TrayIconBuilder::new()
         .with_menu(Box::new(menu))
         .with_tooltip(screenhop::app_name())
         .with_icon(icon)
+        .with_icon_as_template(cfg!(target_os = "macos"))
         .build()?;
 
     log::info!("系统托盘图标已创建");
@@ -1443,7 +1514,6 @@ pub fn run_app(config: AppConfig, open_settings: bool) -> Result<()> {
 
     // 在主线程处理 Slint 和 MenuEvents
     let menu_items = Rc::new(MenuItems {
-        #[cfg(target_os = "macos")]
         status_item,
         toggle_item,
         autostart_item,
@@ -1610,22 +1680,12 @@ fn handle_menu_event(
         MENU_ID_TOGGLE => {
             if let Ok(mut cfg) = config.lock() {
                 cfg.disable_hook = !cfg.disable_hook;
-                let state = if cfg.disable_hook {
-                    "已禁用"
-                } else {
-                    "已启用"
-                };
+                let enabled = !cfg.disable_hook;
+                let state = if enabled { "已启用" } else { "已禁用" };
                 log::info!("鼠标中键移动功能{}", state);
 
-                let text = if cfg.disable_hook {
-                    "启用鼠标中键移动"
-                } else {
-                    "禁用鼠标中键移动"
-                };
-                items.toggle_item.set_text(text);
-
-                // 实时启用/禁用钩子（无需重启）
-                crate::app::set_hook_enabled(!cfg.disable_hook);
+                set_hook_menu(items, enabled);
+                crate::app::set_hook_enabled(enabled);
 
                 if let Err(e) = cfg.save() {
                     log::error!("保存配置失败: {}", e);
@@ -1656,7 +1716,7 @@ fn handle_menu_event(
                 Some(window) => {
                     refresh_settings_window(window, config, dark);
                     let _ = window.show();
-                    crate::slint_ui::activate_window(&window.window());
+                    crate::slint_ui::activate_window(window);
                 }
                 None => {
                     if let Some(window) = create_settings_window(config, items, dark) {
@@ -1670,6 +1730,7 @@ fn handle_menu_event(
         }
         MENU_ID_AUTOSTART => {
             if screenhop::is_dev_build() {
+                set_autostart_menu(items, false);
                 return;
             }
             let (desired, run_as_admin) = match config.lock() {
@@ -1693,6 +1754,8 @@ fn handle_menu_event(
                 }
                 Err(err) => {
                     log::error!("设置开机自启动失败: {:?}", err);
+                    let fallback = auto.status().map(|s| s.enabled).unwrap_or(!desired);
+                    set_autostart_menu(items, fallback);
                     crate::slint_ui::show_error("设置开机自启动失败", &format!("{err}"));
                 }
             }
@@ -1712,18 +1775,13 @@ fn handle_menu_event(
         }
         MENU_ID_AUTO_CHECK_UPDATE => {
             if screenhop::is_dev_build() {
+                set_auto_check_menu(items, false);
                 return;
             }
             if let Ok(mut cfg) = config.lock() {
                 cfg.auto_check_update = !cfg.auto_check_update;
                 log::info!("启动时检查更新: {}", cfg.auto_check_update);
-
-                let text = if cfg.auto_check_update {
-                    "✓ 启动时检查更新"
-                } else {
-                    "  启动时检查更新"
-                };
-                items.auto_check_update_item.set_text(text);
+                set_auto_check_menu(items, cfg.auto_check_update);
 
                 if let Err(e) = cfg.save() {
                     log::error!("保存配置失败: {}", e);
@@ -1736,7 +1794,7 @@ fn handle_menu_event(
                 if cfg.proxy_enabled {
                     cfg.proxy_enabled = false;
                     log::info!("代理已禁用");
-                    items.proxy_enable_item.set_text("  启用代理");
+                    set_proxy_menu(items, false);
                     if let Err(e) = cfg.save() {
                         log::error!("保存配置失败: {}", e);
                     }
@@ -1747,7 +1805,7 @@ fn handle_menu_event(
                     }
                     cfg.proxy_enabled = true;
                     log::info!("代理已启用");
-                    items.proxy_enable_item.set_text("✓ 启用代理");
+                    set_proxy_menu(items, true);
                     if let Err(e) = cfg.save() {
                         log::error!("保存配置失败: {}", e);
                     }
@@ -1849,7 +1907,7 @@ fn handle_menu_event(
                         }
 
                         log::info!("代理地址及认证已配置: {}", cfg.proxy_url);
-                        proxy_enable_item_clone.set_text("✓ 启用代理");
+                        proxy_enable_item_clone.set_checked(true);
 
                         if let Err(e) = cfg.save() {
                             log::error!("保存配置失败: {}", e);
@@ -1862,11 +1920,11 @@ fn handle_menu_event(
             );
 
             let _ = dialog.show();
-            crate::slint_ui::activate_window(&dialog.window());
+            crate::slint_ui::activate_window(&dialog);
         }
         MENU_ID_QUIT => {
             log::info!("用户请求退出");
-            std::process::exit(0);
+            let _ = slint::quit_event_loop();
         }
         _ => {}
     }

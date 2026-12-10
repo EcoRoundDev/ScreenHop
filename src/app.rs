@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(target_os = "macos")]
 static TITLE_BAR_HEIGHT: AtomicU64 = AtomicU64::new(40.0f64.to_bits());
 
+#[allow(dead_code)]
 pub fn update_hook_config(config: &AppConfig) {
     HOOK_ENABLED.store(!config.disable_hook, Ordering::SeqCst);
     #[cfg(target_os = "macos")]
